@@ -1,0 +1,12 @@
+﻿<Router AppAssembly="typeof(MauiProgram).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.AppShellLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(Layout.AppShellLayout)">
+            <h3>Not Found</h3>
+            <p>Sorry, there is no content at this URL.</p>
+        </LayoutView>
+    </NotFound>
+</Router>

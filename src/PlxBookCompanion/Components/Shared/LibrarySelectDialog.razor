@@ -1,0 +1,237 @@
+@inject AppStateService AppState
+
+@if (IsVisible)
+{
+    <div class="modal-backdrop" @onclick="OnCancel">
+        <div class="library-confirm-dialog" @onclick:stopPropagation="true">
+            <div class="dialog-header">
+                <h5>@Title</h5>
+                <button class="btn-close" @onclick="OnCancel"></button>
+            </div>
+            <div class="dialog-body">
+                <p>@Description</p>
+                @if (_plexLibraries != null && _plexLibraries.Any(l => l.Type == "artist"))
+                {
+                    <div class="library-options">
+                        @foreach (var lib in _plexLibraries.Where(l => l.Type == "artist"))
+                        {
+                            <button class="library-option @(IsLibrarySelected(lib) ? "selected" : "")"
+                                    @onclick="() => SelectLibrary(lib)">
+                                <div class="library-name">@lib.Title</div>
+                                <small class="library-path">Language in Plex: @BookMarkets.LanguageName(lib.Language)</small>
+                                <small class="library-path">@(lib.Location?.FirstOrDefault()?.Path ?? "")</small>
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="alert alert-warning">
+                        Could not fetch libraries from Plex. Make sure you are logged in.
+                    </div>
+                }
+            </div>
+            <div class="dialog-footer">
+                <button class="btn btn-secondary" @onclick="OnCancel">Cancel</button>
+                <button class="btn btn-success" @onclick="OnConfirmClicked" disabled="@(_plexLibraries == null || !_plexLibraries.Any(l => l.Type == "artist"))">
+                    @ConfirmButtonText
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .modal-backdrop {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.6);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 1000;
+    }
+
+    .library-confirm-dialog {
+        background: var(--surface, #1a1d29);
+        border-radius: 12px;
+        border: 1px solid var(--border-color, #2d3a4f);
+        width: 90%;
+        max-width: 500px;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .dialog-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1rem 1.5rem;
+        border-bottom: 1px solid var(--border-color, #2d3a4f);
+    }
+
+    .dialog-header h5 {
+        margin: 0;
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    .dialog-body {
+        padding: 1.5rem;
+    }
+
+    .dialog-body p {
+        color: var(--text-secondary, #a0a0a0);
+        margin-bottom: 1rem;
+    }
+
+    .library-options {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .library-option {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 0.75rem 1rem;
+        background: var(--surface-light, #242836);
+        border: 2px solid var(--border-color, #2d3a4f);
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        width: 100%;
+        text-align: left;
+    }
+
+    .library-option:hover {
+        border-color: var(--primary, #e5a00d);
+        background: var(--surface-lighter, #2d3340);
+    }
+
+    .library-option.selected {
+        border-color: var(--primary, #e5a00d);
+        background: rgba(229, 160, 13, 0.15);
+    }
+
+    .library-name {
+        font-weight: 600;
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    .library-path {
+        color: var(--text-muted, #6c757d);
+        font-size: 0.85em;
+    }
+
+    .dialog-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.75rem;
+        padding: 1rem 1.5rem;
+        border-top: 1px solid var(--border-color, #2d3a4f);
+    }
+</style>
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public string Title { get; set; } = "Select Plex library";
+    [Parameter] public string Description { get; set; } = "Select which Plex library the book belongs to:";
+    [Parameter] public string ConfirmButtonText { get; set; } = "OK";
+    [Parameter] public string? SelectedLibraryTitle { get; set; }
+    [Parameter] public EventCallback<Models.Directory> OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancelled { get; set; }
+
+    private List<Models.Directory>? _plexLibraries;
+    private Models.Directory? _selectedLibrary;
+
+    private bool _wasVisible;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Load libraries if needed
+        if (IsVisible && _plexLibraries == null && !string.IsNullOrEmpty(AppState.PlexService.ServerAddress))
+        {
+            _plexLibraries = await AppState.PlexService.GetLibrariesAsync();
+        }
+
+        // When dialog opens, pre-select the library based on SelectedLibraryTitle
+        if (IsVisible && !_wasVisible)
+        {
+            _selectedLibrary = null;
+
+            Console.WriteLine($"[LibrarySelectDialog] Opening with SelectedLibraryTitle: '{SelectedLibraryTitle}'");
+
+            // Pre-select based on SelectedLibraryTitle or folder name
+            if (!string.IsNullOrEmpty(SelectedLibraryTitle) && _plexLibraries != null)
+            {
+                foreach (var lib in _plexLibraries.Where(l => l.Type == "artist"))
+                {
+                    var folderName = GetLibraryFolderName(lib);
+                    Console.WriteLine($"[LibrarySelectDialog]   Library: '{lib.Title}', FolderName: '{folderName}', Match: {lib.Title == SelectedLibraryTitle || folderName == SelectedLibraryTitle}");
+                }
+
+                _selectedLibrary = _plexLibraries.FirstOrDefault(l =>
+                    l.Type == "artist" && (
+                        l.Title == SelectedLibraryTitle ||
+                        GetLibraryFolderName(l) == SelectedLibraryTitle));
+
+                Console.WriteLine($"[LibrarySelectDialog] Selected: '{_selectedLibrary?.Title}'");
+            }
+        }
+        _wasVisible = IsVisible;
+    }
+
+    private void SelectLibrary(Models.Directory library)
+    {
+        _selectedLibrary = library;
+        StateHasChanged();
+    }
+
+    private bool IsLibrarySelected(Models.Directory library)
+    {
+        // If user has selected a library in the dialog, use that
+        if (_selectedLibrary != null)
+        {
+            return library.Key == _selectedLibrary.Key;
+        }
+
+        // Otherwise, match by title or folder name from the parameter
+        if (string.IsNullOrEmpty(SelectedLibraryTitle))
+        {
+            return false;
+        }
+
+        return library.Title == SelectedLibraryTitle ||
+               GetLibraryFolderName(library) == SelectedLibraryTitle;
+    }
+
+    private async Task OnConfirmClicked()
+    {
+        // Use selected library or find matching one based on parameter
+        var libraryToConfirm = _selectedLibrary ??
+            _plexLibraries?.FirstOrDefault(l => l.Type == "artist" && IsLibrarySelected(l));
+
+        if (libraryToConfirm != null)
+        {
+            await OnConfirm.InvokeAsync(libraryToConfirm);
+        }
+    }
+
+    private async Task OnCancel()
+    {
+        await OnCancelled.InvokeAsync();
+    }
+
+    private static string GetLibraryFolderName(Models.Directory library)
+    {
+        var path = library.Location?.FirstOrDefault()?.Path;
+        if (string.IsNullOrEmpty(path))
+        {
+            return library.Title ?? "";
+        }
+        return Path.GetFileName(path.TrimEnd('/', '\\')) ?? library.Title ?? "";
+    }
+}

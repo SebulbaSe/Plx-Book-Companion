@@ -1,0 +1,2555 @@
+@page "/add-audiobooks"
+@layout AppShellLayout
+@inject PendingBookService PendingBooks
+@inject AudiobookFileService FileSource
+@inject AppStateService AppState
+@inject CompletedBooksService CompletedBooksService
+@inject SettingsService SettingsService
+@inject FolderPickerService FolderPicker
+@inject LogService Log
+@inject MoveFollowUpStore FollowUpStore
+@inject SeriesCatalogService Series
+@implements IDisposable
+
+<style>
+    .metadata-section {
+        background: var(--surface-light);
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 1rem;
+    }
+    .metadata-label {
+        font-weight: bold;
+        color: var(--text-muted);
+        font-size: 0.85em;
+        margin-bottom: 0.25rem;
+    }
+    .pending-sort .btn { font-size: 0.72rem; padding: 0.15rem 0.45rem; white-space: nowrap; }
+    .pending-sort .btn.is-sorted,
+    .pending-sort .btn.is-sorted:hover,
+    .pending-sort .btn.is-sorted:focus {
+        color: var(--plex-orange);
+        border-color: var(--plex-orange);
+        background: transparent;
+    }
+    .pending-sort .btn:focus, .pending-sort .btn:active:focus { box-shadow: none; }
+    .pending-sort .btn:focus-visible { outline: 2px solid var(--plex-orange); outline-offset: 1px; }
+
+    .metadata-value {
+        margin-bottom: 0.75rem;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+    .genres-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .genre-badge {
+        background: var(--surface-lighter);
+        color: var(--text-secondary);
+        padding: 0.25rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.85em;
+    }
+    .progress-container {
+        margin-top: 1rem;
+    }
+
+</style>
+
+<div class="app-wrapper">
+    @if (!AppState.IsAuthenticated)
+    {
+        <div class="alert alert-warning">
+            You must be logged in to Plex to use this feature.
+            <a href="/">Go to the home page to log in</a>
+        </div>
+    }
+    else if (!_connectionChecked)
+    {
+        @* Nothing is known yet. A red "cannot access" box here is simply wrong, and it used to flash
+           past on every first visit because the page renders once before the check has run. *@
+        <div class="text-center p-4 text-muted">
+            <div class="spinner-border spinner-border-sm me-2"></div> Connecting to @PendingBooks.DisplayName...
+        </div>
+    }
+    else if (!PendingBooks.IsConnected)
+    {
+        <div class="alert alert-danger">
+            <strong>Cannot access the Ready folder.</strong>
+            <p>
+                macOS requires you to grant access to folders after each app restart.
+                @if (!string.IsNullOrEmpty(PendingBooks.InaccessiblePath))
+                {
+                    <br/><code>@PendingBooks.InaccessiblePath</code>
+                }
+            </p>
+                <LoadingButton Class="btn btn-primary me-2" IsLoading="_isRequestingAccess" OnClick="RequestFolderAccess">
+                    Grant folder access...
+                </LoadingButton>
+            <button class="btn btn-outline-secondary" @onclick="TryReconnect">Retry</button>
+        </div>
+    }
+    else
+    {
+        <!-- Header -->
+        <div class="row mb-3 app-header">
+            <div class="col">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h4 class="mb-0 page-title">Move audiobooks to Plex</h4>
+                    </div>
+                    <div>
+                        <LoadingButton Class="btn btn-outline-primary btn-sm" IsLoading="_isScanning" OnClick="ForceRefreshPendingBooks">
+                            Refresh list
+                        </LoadingButton>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Which books to list, and where they go. The library itself is chosen in the menu. -->
+        <div class="mb-3">
+            @if (_plexLibraries == null || !_plexLibraries.Any(l => l.Type == "artist"))
+            {
+                <div class="alert alert-warning">
+                    No audiobook libraries (artist type) found in Plex. Select a server on the <a href="/">home page</a> first.
+                </div>
+            }
+            else
+            {
+                <div class="d-flex align-items-center flex-wrap gap-3">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Books to list">
+                        <button type="button" class="btn @(_showAllLibraries ? "btn-outline-secondary" : "btn-primary")" aria-pressed="@(_showAllLibraries ? "false" : "true")"
+                                @onclick="() => _showAllLibraries = false">This library (@ThisLibraryCount)</button>
+                        <button type="button" class="btn @(_showAllLibraries ? "btn-primary" : "btn-outline-secondary")" aria-pressed="@(_showAllLibraries ? "true" : "false")"
+                                @onclick="() => _showAllLibraries = true">All (@(_pendingBooks?.Count ?? 0))</button>
+                    </div>
+                    @if (_selectedPlexLibrary != null)
+                    {
+                        <small class="text-muted">
+                            Goes to: <strong>@_selectedPlexLibrary.Title</strong> (@(_selectedPlexLibrary.Location?.FirstOrDefault()?.Path ?? "unknown folder"))
+                        </small>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="app-content @(_selectedPendingBook != null ? "md-show-detail" : "")">
+            <!-- Pending audiobooks list -->
+            <div class="content-col" style="flex: 0 0 40%;">
+                <div class="card content-card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>Pending audiobooks</strong>
+                            <span class="badge bg-secondary ms-2">@(FilteredPendingBooks?.Count ?? 0)</span>
+                            @if (_pendingBooks != null && FilteredPendingBooks != null && FilteredPendingBooks.Count != _pendingBooks.Count)
+                            {
+                                <span class="text-muted ms-1" style="font-size: 0.8em;">/ @_pendingBooks.Count total</span>
+                            }
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            @* Same sort control as the search results: colour marks the choice, a
+                               second tap turns the order around. *@
+                            <div class="btn-group btn-group-sm pending-sort" role="group" aria-label="Sort order">
+                                <button type="button" class="btn @SortClass("added")" @onclick='@(() => SortBy("added"))'>Added @SortArrow("added")</button>
+                                <button type="button" class="btn @SortClass("author")" @onclick='@(() => SortBy("author"))'>Author @SortArrow("author")</button>
+                                <button type="button" class="btn @SortClass("title")" @onclick='@(() => SortBy("title"))'>Title @SortArrow("title")</button>
+                            </div>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="ForceRefreshPendingBooks" disabled="@_isScanning" title="Refresh list">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                                    <path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/>
+                                    <path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="px-2 py-2 border-bottom">
+                        <input type="search" class="form-control form-control-sm" placeholder="Filter list... (author, title, series)"
+                               aria-label="Filter the list of pending audiobooks"
+                               @bind="_listFilter" @bind:event="oninput" @onkeydown="OnListFilterKeyDown" />
+                        @if (OtherLibraryMatches > 0 && FilteredPendingBooks?.Count > 0)
+                        {
+                            <small class="text-muted">+ @OtherLibraryMatches matching in other libraries (@OtherLibraryNames)</small>
+                        }
+                    </div>
+                    <div class="card-body p-0">
+                        @if (_isScanning)
+                        {
+                            <div class="text-center p-3">
+                                <div class="spinner-border" role="status"></div>
+                                <p class="mt-2">Searching for audiobooks...</p>
+                            </div>
+                        }
+                        else if (_pendingBooks == null || _pendingBooks.Count == 0)
+                        {
+                            <div class="text-center p-3 text-muted">
+                                <p>No audiobooks found in the folder.</p>
+                                <small>@PendingBooks.DoneFolderPath</small>
+                            </div>
+                        }
+                        else if ((FilteredPendingBooks == null || FilteredPendingBooks.Count == 0) && !string.IsNullOrWhiteSpace(_listFilter))
+                        {
+                            <div class="text-center p-3 text-muted">
+                                <p>Nothing matches <strong>@_listFilter</strong> in <strong>@_selectedLibrary</strong>.</p>
+                                @if (OtherLibraryMatches > 0)
+                                {
+                                    <small>@OtherLibraryMatches matching book(s) in other libraries (@OtherLibraryNames)</small>
+                                }
+                            </div>
+                        }
+                        else if (FilteredPendingBooks == null || FilteredPendingBooks.Count == 0)
+                        {
+                            <div class="text-center p-3 text-muted">
+                                <p>No audiobooks matching <strong>@_selectedLibrary</strong>.</p>
+                                <small>@_pendingBooks.Count book(s) in other libraries</small>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="list-group list-group-flush">
+                                @foreach (var book in FilteredPendingBooks)
+                                {
+                                    <button class="list-group-item list-group-item-action @(book == _selectedPendingBook ? "active" : "")"
+                                            @onclick="() => SelectPendingBook(book)">
+                                        <div class="d-flex justify-content-between align-items-stretch gap-2">
+                                            <div class="flex-grow-1" style="min-width: 0;">
+                                                <strong>@book.Title</strong>
+                                                <br />
+                                                <small class="text-muted">@(book.Year > 0 ? $"{book.Year} · " : "")@book.Author</small>
+                                                @if (!string.IsNullOrEmpty(book.Series))
+                                                {
+                                                    <br />
+                                                    <small class="text-info">@book.Series @(book.SeriesNumber.HasValue ? $"#{book.SeriesNumber}" : "")</small>
+                                                }
+                                                @if (_showAllLibraries && !string.IsNullOrEmpty(book.TargetLibrary))
+                                                {
+                                                    <br />
+                                                    <span class="badge bg-secondary" style="font-size: 0.7em; font-weight: normal;">@book.TargetLibrary</span>
+                                                }
+                                            </div>
+                                            @* When the book reached Done sits top right, the library switch bottom right; file facts live on the detail view. *@
+                                            <div class="text-end d-flex flex-column align-items-end flex-shrink-0">
+                                                @if (book.AddedAt != default)
+                                                {
+                                                    <small class="text-muted text-nowrap" title="In Done since @book.AddedAt.ToString("d MMM yyyy HH:mm", English)">@AddedText(book.AddedAt)</small>
+                                                }
+                                                @if (_plexLibraries != null)
+                                                {
+                                                    var otherLibraries = _plexLibraries.Where(l => l.Type == "artist" && l.Title != _selectedLibrary).ToList();
+                                                    @if (otherLibraries.Any())
+                                                    {
+                                                        <div class="position-relative mt-auto pt-1" @onclick:stopPropagation="true">
+                                                            <button class="btn btn-outline-secondary btn-sm py-0 px-1 text-nowrap"
+                                                                    @onclick="() => ToggleLibraryDropdown(book)"
+                                                                    aria-label="Change target library"
+                                                                    style="font-size: 0.7em; line-height: 1.4;">
+                                                                ↪ Change
+                                                            </button>
+                                                            @if (_libraryDropdownBook == book)
+                                                            {
+                                                                <div class="position-absolute end-0 mt-1 shadow rounded bg-white py-1" style="z-index: 1060; min-width: 200px;">
+                                                                    @foreach (var lib in otherLibraries)
+                                                                    {
+                                                                        <button class="d-block w-100 text-start border-0 bg-white px-3 py-1"
+                                                                                style="font-size: 0.85em; cursor: pointer;"
+                                                                                @onclick="() => ChangeBookTargetLibrary(book, lib.Title)">
+                                                                            @lib.Title
+                                                                        </button>
+                                                                    }
+                                                                </div>
+                                                            }
+                                                        </div>
+                                                    }
+                                                }
+                                            </div>
+                                        </div>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Metadata and import section -->
+            <div class="content-col">
+                <div class="card content-card">
+                    <div class="card-header d-flex align-items-center">
+                        <button type="button" class="md-back" aria-label="Back to list" @onclick="() => _selectedPendingBook = null">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                        </button>
+                        <strong>Metadata & Import</strong>
+                    </div>
+                    <div class="card-body">
+                        @if (_selectedPendingBook == null)
+                        {
+                            <div class="text-center text-muted p-3">
+                                <p>Select an audiobook from the list to view metadata and import.</p>
+                            </div>
+                        }
+                        else
+                        {
+                            <!-- Source info -->
+                            <div class="metadata-section">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <h5 class="mb-0">Source information</h5>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1"
+                                            title="@(CanEditMetadata ? "Correct the metadata before the book is moved to Plex" : "Editing needs a JSON NFO for the book")"
+                                            disabled="@(!CanEditMetadata)" @onclick="OpenEditDialog">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/></svg>
+                                        Edit
+                                    </button>
+                                </div>
+                                @if (_editSuccessMessage != null)
+                                {
+                                    <div class="alert alert-success py-1 px-2 mb-2"><small>@_editSuccessMessage</small></div>
+                                }
+                                @* Row 1: the cover beside author and title. The remaining facts span the full width below. *@
+                                <div class="d-flex gap-3 align-items-start mb-2">
+                                    <div class="flex-shrink-0" style="width: 120px;">
+                                        @if (_coverDataUrl != null)
+                                        {
+                                            <img src="@_coverDataUrl" alt="Cover" style="width: 120px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.3);" />
+                                        }
+                                        else
+                                        {
+                                            <div class="text-muted small d-flex align-items-center justify-content-center text-center"
+                                                 style="width: 120px; height: 120px; border-radius: 6px; background: var(--surface-lighter);">
+                                                @(_isLoadingCover ? "Loading cover..." : "No cover")
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="flex-grow-1" style="min-width: 0;">
+                                        <div class="metadata-label">Title</div>
+                                        <div class="metadata-value">@_selectedPendingBook.Title</div>
+                                        <div class="metadata-label">Author</div>
+                                        <div class="metadata-value mb-0">@_selectedPendingBook.Author</div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-4">
+                                        <div class="metadata-label">Year</div>
+                                        <div class="metadata-value">@(_selectedPendingBook.Year > 0 ? _selectedPendingBook.Year.ToString() : "-")</div>
+                                    </div>
+                                    <div class="col-8">
+                                        <div class="metadata-label">Series</div>
+                                        <div class="metadata-value">@(_selectedPendingBook.Series ?? "-") @(_selectedPendingBook.SeriesNumber.HasValue ? $"#{_selectedPendingBook.SeriesNumber}" : "")</div>
+                                    </div>
+                                </div>
+                                <div class="metadata-label">Files</div>
+                                <div class="metadata-value">@_selectedPendingBook.FileCount (@_selectedPendingBook.FormattedSize)</div>
+                                <div class="metadata-label">Source folder</div>
+                                <div class="metadata-value"><small class="text-muted">@_selectedPendingBook.SourcePath</small></div>
+                            </div>
+
+                            <!-- NFO metadata -->
+                            @if (_isLoadingNfo)
+                            {
+                                <div class="text-center p-3">
+                                    <div class="spinner-border spinner-border-sm" role="status"></div>
+                                    <span class="ms-2">Searching for metadata...</span>
+                                </div>
+                            }
+                            else if (_nfoMetadata != null)
+                            {
+                                <div class="metadata-section">
+                                    @{
+                                        var isFromId3 = _nfoMetadata.RawContent?.StartsWith("[ID3 Tags") == true;
+                                        var isFromJson = _nfoMetadata.RawContent?.StartsWith("[JSON NFO]") == true;
+                                    }
+                                    <h5>
+                                        @if (isFromId3)
+                                        {
+                                            <text>ID3 Metadata </text><span class="badge bg-info">From MP3</span>
+                                        }
+                                        else if (isFromJson)
+                                        {
+                                            <text>Metadata </text><span class="badge bg-success">JSON</span>
+                                        }
+                                        else
+                                        {
+                                            <text>Metadata </text><span class="badge bg-secondary">TXT</span>
+                                        }
+                                    </h5>
+
+                                    <!-- Title and author -->
+                                    <div class="row">
+                                        <div class="col-md-8">
+                                            <div class="metadata-label">Title</div>
+                                            <div class="metadata-value">@(_nfoMetadata.Title ?? "-")</div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <div class="metadata-label">Year</div>
+                                            <div class="metadata-value">@(_nfoMetadata.Year?.ToString() ?? "-")</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <div class="metadata-label">Author</div>
+                                            <div class="metadata-value">@(_nfoMetadata.Author ?? "-")</div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="metadata-label">Narrator</div>
+                                            <div class="metadata-value">@(_nfoMetadata.Narrator ?? "-")</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <div class="metadata-label">Publisher</div>
+                                            <div class="metadata-value">@(_nfoMetadata.Publisher ?? "-")</div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="metadata-label">Target folder</div>
+                                            <div class="metadata-value">@(_nfoMetadata.TargetFolder ?? _nfoMetadata.Category ?? "-")</div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Serie/Collection -->
+                                    @if (!string.IsNullOrEmpty(_nfoMetadata.Collection) || !string.IsNullOrEmpty(_nfoMetadata.Series))
+                                    {
+                                        <div class="row">
+                                            @if (!string.IsNullOrEmpty(_nfoMetadata.Collection))
+                                            {
+                                                <div class="col-md-6">
+                                                    <div class="metadata-label">Collection</div>
+                                                    <div class="metadata-value">@_nfoMetadata.Collection</div>
+                                                </div>
+                                            }
+                                            @if (!string.IsNullOrEmpty(_nfoMetadata.Series))
+                                            {
+                                                <div class="col-md-3">
+                                                    <div class="metadata-label">Series</div>
+                                                    <div class="metadata-value">@_nfoMetadata.Series</div>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="metadata-label">Part</div>
+                                                    <div class="metadata-value">@(_nfoMetadata.SeriesNumber?.ToString() ?? "-")</div>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+
+                                    <!-- Filinfo -->
+                                    @if (_nfoMetadata.FileCount.HasValue || !string.IsNullOrEmpty(_nfoMetadata.TotalSize))
+                                    {
+                                        <div class="row">
+                                            <div class="col-md-4">
+                                                <div class="metadata-label">File count</div>
+                                                <div class="metadata-value">@(_nfoMetadata.FileCount?.ToString() ?? "-")</div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="metadata-label">Size</div>
+                                                <div class="metadata-value">@(_nfoMetadata.TotalSize ?? "-")</div>
+                                            </div>
+                                        </div>
+                                    }
+
+                                    <!-- Genres -->
+                                    @if (_nfoMetadata.Genres.Any())
+                                    {
+                                        <div class="metadata-label">Genres</div>
+                                        <div class="genres-list metadata-value">
+                                            @foreach (var genre in _nfoMetadata.Genres)
+                                            {
+                                                <span class="genre-badge">@genre</span>
+                                            }
+                                        </div>
+                                    }
+
+                                    <!-- Description -->
+                                    @if (!string.IsNullOrEmpty(_nfoMetadata.Review))
+                                    {
+                                        <div class="metadata-label">Description</div>
+                                        <div class="metadata-value" style="max-height: 200px; overflow-y: auto; background: #d8d8d8; color: #333; padding: 0.75rem; border-radius: 4px; border: 1px solid #dee2e6;">
+                                            @_nfoMetadata.Review
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="alert alert-warning">
+                                    <strong>No metadata found</strong>
+                                    <p class="mb-1">Searched for NFO in: @PendingBooks.NfoBasePath/@GetNfoLibraryName()/@_selectedPendingBook.Author</p>
+                                    <p class="mb-0">Also searched for ID3 tags in MP3 files.</p>
+                                </div>
+                            }
+
+                            <!-- Plex duplicate warning -->
+                            <PlexDuplicateWarning
+                                IsChecking="_isCheckingPlex"
+                                ExistingBook="_existingPlexBook"
+                                PlexTrackCount="_existingPlexTrackCount"
+                                PlexTotalSize="_existingPlexTotalSize"
+                                LocalTrackCount="_selectedPendingBook?.FileCount ?? 0"
+                                LocalTotalSize="_selectedPendingBook?.TotalSizeBytes ?? 0"
+                                OnDeletePlex="DeleteOldPlexBookAsync"
+                                OnDeleteLocal="DeleteLocalAndCancel" />
+
+                            <!-- Import section -->
+                            <div class="metadata-section">
+                                <h5>Import</h5>
+
+                                @if (!string.IsNullOrEmpty(_importError))
+                                {
+                                    <div class="alert alert-danger">@_importError</div>
+                                }
+
+                                @if (_importResult != null && _importResult.Success)
+                                {
+                                    <div class="alert alert-success">
+                                        <strong>Move complete!</strong>
+                                        <p class="mb-1">@_importResult.FilesMoved files moved.</p>
+                                        <div class="mb-1">
+                                            <small class="text-muted"><strong>Target library:</strong> @(_selectedPlexLibrary?.Title ?? _selectedLibrary)</small>
+                                        </div>
+                                        <small class="text-muted">@_importResult.TargetPath</small>
+
+                                        @if (_isScanningPlex || _isUpdatingMetadata)
+                                        {
+                                            <hr />
+                                            <div class="d-flex align-items-center">
+                                                <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                                                @if (_isScanningPlex)
+                                                {
+                                                    <span>@_plexScanStatus</span>
+                                                }
+                                                else if (_isUpdatingMetadata)
+                                                {
+                                                    <span>Updating metadata...</span>
+                                                }
+                                            </div>
+                                        }
+                                        else if (_metadataUpdated)
+                                        {
+                                            <hr />
+                                            <div class="text-success">
+                                                <strong>Metadata updated in Plex!</strong>
+                                            </div>
+                                        }
+                                        else if (!string.IsNullOrEmpty(_plexScanStatus))
+                                        {
+                                            <hr />
+                                            <div class="text-info">@_plexScanStatus</div>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="mb-3">
+                                        <div class="metadata-label">Target library</div>
+                                        <div class="metadata-value">@(_selectedPlexLibrary?.Title ?? _selectedLibrary)</div>
+                                        <div class="metadata-label">Target folder</div>
+                                        <div class="metadata-value">
+                                            <small class="text-muted">
+                                                @GetSelectedLibraryPath()/@_selectedPendingBook.Author/@CreatePreviewFolderName()
+                                            </small>
+                                        </div>
+                                    </div>
+
+                                    @if (_isImporting)
+                                    {
+                                        <div class="progress-container">
+                                            <div class="progress mb-2">
+                                                <div class="progress-bar" role="progressbar"
+                                                     style="width: @((_importProgress?.PercentComplete ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"
+                                                     aria-valuenow="@(_importProgress?.PercentComplete ?? 0)"
+                                                     aria-valuemin="0"
+                                                     aria-valuemax="100">
+                                                    @(_importProgress?.PercentComplete.ToString("F0") ?? "0")%
+                                                </div>
+                                            </div>
+                                            <small class="text-muted">
+                                                @FormatFileSize(_importProgress?.BytesTransferred ?? 0)
+                                                of @FormatFileSize(_importProgress?.TotalBytes ?? 0)
+                                                &mdash; file @(_importProgress?.CurrentFileIndex ?? 0)/@(_importProgress?.TotalFiles ?? 0):
+                                                @(_importProgress?.CurrentFile ?? "...")
+                                            </small>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-primary" @onclick="ShowLibraryConfirmDialog">
+                                            Move to Plex Library
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <LibrarySelectDialog
+        IsVisible="_showLibraryConfirmDialog"
+        Title="Confirm target library"
+        Description="Select the Plex library where the audiobook will be moved:"
+        ConfirmButtonText="@($"Move to {_selectedLibrary}")"
+        SelectedLibraryTitle="@_selectedLibrary"
+        OnConfirm="OnLibraryConfirmed"
+        OnCancelled="CloseLibraryConfirmDialog" />
+
+    <ModalDialog IsVisible="_showEditDialog" Title="Edit metadata" Size="lg" Scrollable="true" OnClose="CloseEditDialog">
+        <Body>
+            <p class="text-muted small mb-3">
+                Save rewrites the ID3 tags of every audio file (album, artist, year, disc, comment, genres) and the
+                NFO. If author, title, series or year change, the files and the book folder are renamed as well. Nothing
+                reaches Plex until you move the book.
+            </p>
+            <div class="row g-2">
+                <div class="col-md-6">
+                    <label class="form-label small">Title</label>
+                    <input class="form-control form-control-sm" @bind="_edit.Title" @bind:event="oninput" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Author</label>
+                    <input class="form-control form-control-sm" @bind="_edit.Author" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Narrator(s), comma separated</label>
+                    <input class="form-control form-control-sm" @bind="_edit.Narrator" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Publisher</label>
+                    <input class="form-control form-control-sm" @bind="_edit.Publisher" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small">Year</label>
+                    <input type="number" class="form-control form-control-sm" @bind="_edit.Year" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small">Series</label>
+                    @* The same field as in Prepare Book: suggests the series Plex already has, and the first one names the book. *@
+                    <TagListEditor Values="_editSeries" Catalog="Series" Placeholder="Series name..."
+                                   FirstIsPrimary="true" AddOnBlur="true" OnChanged="StateHasChanged" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small">Part</label>
+                    <input type="number" min="1" class="form-control form-control-sm" @bind="_editSequenceText" @bind:event="oninput" />
+                </div>
+                <div class="col-12 small text-muted">
+                    Title in Plex: <strong>@EditedFullTitle</strong>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small">Genres</label>
+                    <GenreEditor Genres="_edit.Genres" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small">Description</label>
+                    <textarea class="form-control form-control-sm" rows="6" @bind="_edit.Description"></textarea>
+                </div>
+            </div>
+            @if (_editError != null)
+            {
+                <div class="alert alert-danger py-2 mt-3 mb-0">@_editError</div>
+            }
+            @if (_isSavingEdit && _editStatus != null)
+            {
+                <div class="text-info small mt-2">@_editStatus</div>
+            }
+        </Body>
+        <Footer>
+            <button type="button" class="btn btn-secondary" @onclick="CloseEditDialog" disabled="@_isSavingEdit">Cancel</button>
+            <LoadingButton Class="btn btn-primary" IsLoading="_isSavingEdit"
+                           Disabled="@(string.IsNullOrWhiteSpace(_edit.Title) || string.IsNullOrWhiteSpace(_edit.Author))"
+                           OnClick="SaveEditAsync">Save</LoadingButton>
+        </Footer>
+    </ModalDialog>
+
+    <ModalDialog IsVisible="@(_showDuplicateComparisonDialog && _existingPlexBook != null && _selectedPendingBook != null)" Title="Book already exists in Plex" HeaderClass="bg-warning text-dark" OnClose="CloseDuplicateComparisonDialog">
+        <Body>
+            <p>A matching book was found in <strong>@_selectedLibrary</strong>:</p>
+            <div class="row mb-3">
+                <div class="col-6">
+                    <div class="card bg-dark">
+                        <div class="card-header py-2"><strong>Local book</strong></div>
+                        <div class="card-body py-2">
+                            <div><strong>@_selectedPendingBook?.Title</strong></div>
+                            <div class="text-muted small">@_selectedPendingBook?.Author</div>
+                            <hr class="my-2" />
+                            <div>@_selectedPendingBook?.FileCount files</div>
+                            <div>@_selectedPendingBook?.FormattedSize</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="card bg-dark">
+                        <div class="card-header py-2"><strong>Plex version</strong></div>
+                        <div class="card-body py-2">
+                            <div><strong>@_existingPlexBook?.Title</strong></div>
+                            <div class="text-muted small">@_existingPlexBook?.ParentTitle</div>
+                            <hr class="my-2" />
+                            <div>@_existingPlexTrackCount files</div>
+                            <div>@FormatFileSize(_existingPlexTotalSize)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex flex-column gap-2">
+                <button class="btn btn-danger" @onclick="DeletePlexVersionAndProceed">
+                    Delete Plex version and move local book
+                </button>
+                <button class="btn btn-outline-warning" @onclick="DeleteLocalAndCancel">
+                    Delete local book and keep Plex version
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="CloseDuplicateComparisonDialog">
+                    Cancel
+                </button>
+            </div>
+        </Body>
+        <Footer></Footer>
+    </ModalDialog>
+
+    <ModalDialog IsVisible="@(_showExistingFolderDialog && _existingFolderTargetPath != null)" Title="Target folder already exists" HeaderClass="bg-warning text-dark" OnClose="OnCancelExistingFolderClicked">
+        <Body>
+            <p class="mb-2"><strong>@Path.GetFileName(_existingFolderTargetPath)</strong></p>
+
+            @if (_duplicateFiles?.Count > 0)
+            {
+                <div class="alert alert-info py-2 mb-2">
+                    <strong>@_duplicateFiles.Count duplicate files</strong> (exist in both source and target)
+                </div>
+            }
+            @if (_targetOnlyFiles?.Count > 0)
+            {
+                <div class="alert alert-secondary py-2 mb-2">
+                    <strong>@_targetOnlyFiles.Count files</strong> already in target (previously moved)
+                </div>
+            }
+            @if (_sourceOnlyFiles?.Count > 0)
+            {
+                <div class="alert alert-secondary py-2 mb-2">
+                    <strong>@_sourceOnlyFiles.Count files</strong> still in source (not yet moved)
+                </div>
+            }
+
+            <div class="d-flex flex-column gap-2 mt-3">
+                @if (_duplicateFiles?.Count > 0)
+                {
+                    <button class="btn btn-primary" @onclick="OnCleanDuplicatesClicked">
+                        Clean @_duplicateFiles.Count duplicate files and continue move
+                    </button>
+                }
+                <button class="btn btn-danger" @onclick="OnReplaceAllClicked">
+                    Delete target folder and redo move
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="OnCancelExistingFolderClicked">
+                    Cancel
+                </button>
+            </div>
+        </Body>
+        <Footer></Footer>
+    </ModalDialog>
+</div>
+
+@code {
+    private List<PendingAudiobook>? _pendingBooks;
+    private PendingAudiobook? _selectedPendingBook;
+    private PendingAudiobook? _libraryDropdownBook;
+    private NfoMetadata? _nfoMetadata;
+    // The library is the app-wide choice in AppState - the sidebar picker and every other page share
+    // it. The page used to keep its own copy in Preferences, so the two could disagree.
+    private string? _selectedLibrary => AppState.SelectedLibrary?.Title;
+    private List<Models.Directory>? _plexLibraries => AppState.Libraries;
+    private Models.Directory? _selectedPlexLibrary => AppState.SelectedLibrary;
+
+    private bool _isScanning;
+    private bool _isLoadingNfo;
+    private bool _isImporting;
+    private bool _isScanningPlex;
+    private bool _isUpdatingMetadata;
+    private bool _isRequestingAccess;
+    private ImportProgress? _importProgress;
+    private ImportResult? _importResult;
+    private string? _importError;
+    private string? _plexScanStatus;
+    private bool _metadataUpdated;
+
+    // Plex replacement state
+    private bool _isReplacingExistingBook;
+    private string? _oldPlexBookPath;  // Path of existing book being replaced
+
+    // Plex duplicate check state
+    private bool _isCheckingPlex;
+    private PlxBookCompanion.Models.Metadata? _existingPlexBook;
+    private string? _existingPlexBookPath;  // Plex server path to book folder
+    private int _existingPlexTrackCount;
+    private long _existingPlexTotalSize;
+
+    // Library confirmation dialog
+    private bool _showLibraryConfirmDialog;
+    private bool _showDuplicateComparisonDialog;
+
+    // Existing folder conflict dialog
+    private bool _showExistingFolderDialog;
+    private string? _existingFolderTargetPath;
+    private List<string>? _duplicateFiles;  // Files that exist in both source and target
+    private List<string>? _targetOnlyFiles; // Files only in target (already moved)
+    private List<string>? _sourceOnlyFiles; // Files only in source (not yet moved)
+    private TaskCompletionSource<string?>? _existingFolderChoice;
+
+    private bool _showAllLibraries;
+
+    // Cover and metadata correction of the selected book (see ApplyMetadataEditAsync)
+    private string? _coverDataUrl;
+    private bool _isLoadingCover;
+    private bool _showEditDialog;
+    private bool _isSavingEdit;
+    private string? _editStatus;
+    private string? _editError;
+    private string? _editSuccessMessage;
+    private PendingBookEdit _edit = new();
+    private string _editSequenceText = "";
+
+    // The edit rewrites the NFO's JSON, so it needs the HTML/JSON NFO Prepare Book writes.
+    private bool CanEditMetadata =>
+        _selectedPendingBook != null && _nfoMetadata != null
+        && _nfoMetadata.RawContent?.StartsWith("[JSON NFO]") == true
+        && !_isLoadingNfo && !_isImporting && !_isScanningPlex && !_isUpdatingMetadata;
+
+    /// <summary>Does the book belong in the library chosen in the menu? One without a known library shows in all of them.</summary>
+    private bool IsInThisLibrary(PendingAudiobook book) => book.TargetLibrary == null || book.TargetLibrary == _selectedLibrary;
+
+    private int ThisLibraryCount => _pendingBooks?.Count(IsInThisLibrary) ?? 0;
+
+    /// <summary>False until the first connection check has run, so the page shows neither list nor error.</summary>
+    private bool _connectionChecked;
+
+    /// <summary>The filter box: every word must appear in author, title, series or folder name.</summary>
+    private string _listFilter = "";
+
+    /// <summary>
+    /// Case and accents do not count ("bronte" finds Brontë), so a half-remembered name still
+    /// finds the book in a list of 170.
+    /// </summary>
+    private bool MatchesListFilter(PendingAudiobook book)
+    {
+        if (string.IsNullOrWhiteSpace(_listFilter)) return true;
+        var text = $"{book.Author} {book.Title} {book.Series} {book.FolderName}";
+        var compare = System.Globalization.CultureInfo.InvariantCulture.CompareInfo;
+        return _listFilter.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .All(word => compare.IndexOf(text, word, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
+    }
+
+    /// <summary>Books the filter finds that the library choice hides.</summary>
+    private List<PendingAudiobook> OtherLibraryMatchList => string.IsNullOrWhiteSpace(_listFilter) || _showAllLibraries || _pendingBooks == null
+        ? new()
+        : _pendingBooks.Where(b => b.TargetLibrary != null && b.TargetLibrary != _selectedLibrary && MatchesListFilter(b)).ToList();
+
+    private int OtherLibraryMatches => OtherLibraryMatchList.Count;
+
+    /// <summary>Which libraries those are, so you know where to switch: "Audiobooks - Kids, Audiobooks - English".</summary>
+    private string OtherLibraryNames => string.Join(", ", OtherLibraryMatchList.Select(b => b.TargetLibrary).Distinct());
+
+    private void OnListFilterKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") _listFilter = "";
+    }
+
+    /// <summary>
+    /// "added", "author" or "title" - remembered from the last visit, oldest added first the first
+    /// time, so a book that keeps being passed over rises to the top instead of staying buried.
+    /// </summary>
+    private string _sortField => SettingsService.Settings.MoveBookSortField is "added" or "author" or "title"
+        ? SettingsService.Settings.MoveBookSortField
+        : "added";
+    private bool _sortDescending => SettingsService.Settings.MoveBookSortDescending;
+
+    private List<PendingAudiobook>? FilteredPendingBooks
+    {
+        get
+        {
+            var rows = _showAllLibraries
+                ? _pendingBooks
+                : _pendingBooks?.Where(IsInThisLibrary).ToList();
+            if (rows == null) return null;
+            rows = rows.Where(MatchesListFilter).ToList();
+
+            return _sortField switch
+            {
+                // A book whose folder time could not be read sorts last either way rather than first.
+                "added" => _sortDescending
+                    ? rows.OrderByDescending(b => b.AddedAt == default ? DateTime.MinValue : b.AddedAt).ToList()
+                    : rows.OrderBy(b => b.AddedAt == default ? DateTime.MaxValue : b.AddedAt).ToList(),
+                "author" => _sortDescending
+                    ? rows.OrderByDescending(b => b.Author, StringComparer.CurrentCultureIgnoreCase).ToList()
+                    : rows.OrderBy(b => b.Author, StringComparer.CurrentCultureIgnoreCase).ToList(),
+                "title" => _sortDescending
+                    ? rows.OrderByDescending(b => b.Title, StringComparer.CurrentCultureIgnoreCase).ToList()
+                    : rows.OrderBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase).ToList(),
+                _ => rows
+            };
+        }
+    }
+
+    private static readonly System.Globalization.CultureInfo English = System.Globalization.CultureInfo.GetCultureInfo("en-GB");
+
+    /// <summary>
+    /// When the book reached Done and how long it has waited since: "14 Nov · 3 days". AddedAt is
+    /// the folder's last change, the same date the Added sort goes by, so renaming or adding files
+    /// in the folder moves it forward.
+    /// </summary>
+    private static string AddedText(DateTime addedAt)
+    {
+        var days = (DateTime.Today - addedAt.Date).Days;
+        var date = addedAt.ToString(addedAt.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", English);
+        var age = days switch { <= 0 => "today", 1 => "yesterday", _ => $"{days} days" };
+        return $"{date} · {age}";
+    }
+
+    /// <summary>
+    /// First tap sorts ascending: oldest first for dates, A-Z for names. Tapping the active field
+    /// again turns it around. The choice is saved for the next visit.
+    /// </summary>
+    private void SortBy(string field)
+    {
+        var settings = SettingsService.Settings;
+        if (_sortField == field)
+        {
+            settings.MoveBookSortDescending = !settings.MoveBookSortDescending;
+        }
+        else
+        {
+            settings.MoveBookSortField = field;
+            settings.MoveBookSortDescending = false;
+        }
+        SettingsService.SaveSettings();
+    }
+
+    private string SortClass(string field) => _sortField == field ? "btn-outline-secondary is-sorted" : "btn-outline-secondary";
+
+    private string SortArrow(string field) => _sortField != field ? "" : _sortDescending ? "\u25be" : "\u25b4";
+
+    // From the page opening to the list being on screen, step by step, in the app log: the page
+    // took far longer than the server's ~2 s scan and the [PERF] lines only reached the console.
+    private readonly System.Diagnostics.Stopwatch _openTimer = System.Diagnostics.Stopwatch.StartNew();
+    private bool _listOnScreenLogged;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_listOnScreenLogged && _pendingBooks != null && !_isScanning)
+        {
+            _listOnScreenLogged = true;
+            Log.Info("MoveBook", $"List on screen {_openTimer.ElapsedMilliseconds} ms after the page opened ({_pendingBooks.Count} books)");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Re-check folder access when the user grants it elsewhere in the app
+        FolderPicker.AccessGranted += OnFolderAccessGranted;
+
+        // Access may have been granted via the startup folder-access dialog before this page
+        // mounted, in which case we missed the AccessGranted event. Re-check connectivity
+        // now so the UI doesn't show a stale "cannot access" state.
+        if (!PendingBooks.IsConnected)
+        {
+            var swConnect = System.Diagnostics.Stopwatch.StartNew();
+            await PendingBooks.TryReconnectAsync();
+            Log.Info("MoveBook", $"Reconnect to {PendingBooks.DisplayName}: {swConnect.ElapsedMilliseconds} ms");
+        }
+        _connectionChecked = true;
+
+        // Initialize CompletedBooksService to ensure books are marked as completed after import
+        var swCompleted = System.Diagnostics.Stopwatch.StartNew();
+        await CompletedBooksService.InitializeAsync();
+        Log.Info("MoveBook", $"Completed books loaded: {swCompleted.ElapsedMilliseconds} ms");
+
+        // The library comes from AppState, restored at start-up and changed from the sidebar or
+        // any page. Re-render when it changes elsewhere while this page is open.
+        AppState.OnStateChanged += OnAppStateChanged;
+        await RefreshPendingBooks();
+
+        // After the list, in the background: an earlier move that never got its metadata.
+        _ = FinishEarlierMovesAsync();
+    }
+
+    private void OnAppStateChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task RefreshPendingBooks(bool forceRefresh = false)
+    {
+        _isScanning = true;
+        _selectedPendingBook = null;
+        _nfoMetadata = null;
+        _importResult = null;
+        _importError = null;
+        StateHasChanged();
+
+        try
+        {
+            var swScan = System.Diagnostics.Stopwatch.StartNew();
+            _pendingBooks = await PendingBooks.ScanDoneFolderAsync(forceRefresh);
+            swScan.Stop();
+            Log.Info("MoveBook", $"Done folder scanned via {PendingBooks.DisplayName}: {swScan.ElapsedMilliseconds} ms, {_pendingBooks.Count} books (forceRefresh={forceRefresh})");
+        }
+        finally
+        {
+            _isScanning = false;
+            StateHasChanged();
+        }
+
+        // The list is on screen now. Saved metadata lives in ~550 NFO files on a network share, so
+        // it is read afterwards rather than before the first render: the category the user is
+        // looking at first, then everything else.
+        _ = EnrichPendingBooksAsync();
+    }
+
+    private bool _isEnriching;
+
+    /// <summary>The NFO category folder that backs the selected Plex library, e.g. "English - Kids".</summary>
+    private string? SelectedCategoryFolder()
+    {
+        if (string.IsNullOrEmpty(_selectedLibrary)) return null;
+        var m = SettingsService.Settings.LibraryMappings.Values
+            .FirstOrDefault(x => string.Equals(x.PlexLibraryTitle, _selectedLibrary, StringComparison.OrdinalIgnoreCase));
+        return string.IsNullOrEmpty(m?.LocalFolderPath)
+            ? null
+            : Path.GetFileName(m!.LocalFolderPath.TrimEnd('/', '\\'));
+    }
+
+    private async Task EnrichPendingBooksAsync()
+    {
+        if (_isEnriching || _pendingBooks == null || _pendingBooks.Count == 0) return;
+        _isEnriching = true;
+        try
+        {
+            var books = _pendingBooks;
+            var category = SelectedCategoryFolder();
+
+            if (!string.IsNullOrEmpty(category))
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var n = await PendingBooks.ApplyNfoAsync(books, category);
+                sw.Stop();
+                Log.Info("MoveBook", $"NFOs applied ({category}): {n} books in {sw.ElapsedMilliseconds} ms");
+                if (n > 0 && _pendingBooks == books) await InvokeAsync(StateHasChanged);
+            }
+
+            var swAll = System.Diagnostics.Stopwatch.StartNew();
+            var rest = await PendingBooks.ApplyNfoAsync(books, null);
+            swAll.Stop();
+            Log.Info("MoveBook", $"NFOs applied (the rest): {rest} books in {swAll.ElapsedMilliseconds} ms");
+            if (rest > 0 && _pendingBooks == books) await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PERF] NFO-berikning misslyckades: {ex.Message}");
+        }
+        finally { _isEnriching = false; }
+    }
+
+    private async Task ForceRefreshPendingBooks()
+    {
+        PendingBooks.ClearCaches();
+        await RefreshPendingBooks(forceRefresh: true);
+    }
+
+    private async Task SelectPendingBook(PendingAudiobook book)
+    {
+        // Don't allow switching books while import is in progress
+        if (_isImporting || _isScanningPlex || _isUpdatingMetadata)
+            return;
+
+        _selectedPendingBook = book;
+        _importResult = null;
+        _importError = null;
+        _nfoMetadata = null;
+        _existingPlexBook = null;
+        _existingPlexBookPath = null;
+        _existingPlexTrackCount = 0;
+        _existingPlexTotalSize = 0;
+        _coverDataUrl = null;
+        _isLoadingCover = true;
+        _editSuccessMessage = null;
+        _isLoadingNfo = true;
+        StateHasChanged();
+
+        // File count and size are measured lazily, on selection, because it is one directory read per
+        // book and the list has hundreds of them.
+        if (book.FileCount < 0)
+        {
+            var (count, bytes) = await PendingBooks.MeasureAsync(book);
+            book.FileCount = count;
+            book.TotalSizeBytes = bytes;
+        }
+
+        // Exact file name, then folderName, then fuzzy, then the files' own ID3 tags.
+        _nfoMetadata = await PendingBooks.FindNfoAsync(book, exactOnly: false);
+
+        // Auto-select the correct library based on NFO targetLibrary
+        if (_nfoMetadata?.TargetLibrary != null && _plexLibraries != null)
+        {
+            var targetLibrary = _nfoMetadata.TargetLibrary;
+            var matchingLibrary = _plexLibraries
+                .Where(l => l.Type == "artist")
+                .FirstOrDefault(l => string.Equals(l.Title, targetLibrary, StringComparison.OrdinalIgnoreCase));
+
+            if (matchingLibrary != null)
+            {
+                Console.WriteLine($"[NFO] Auto-selecting library '{matchingLibrary.Title}' based on targetLibrary '{targetLibrary}'");
+                AppState.SelectLibrary(matchingLibrary);
+            }
+            else
+            {
+                Console.WriteLine($"[NFO] No matching library found for targetLibrary '{targetLibrary}'");
+            }
+        }
+
+        _isLoadingNfo = false;
+        StateHasChanged();
+
+        // Cover and Plex duplicate check run in the background
+        _ = LoadCoverAsync(book, _nfoMetadata);
+        _ = CheckForPlexDuplicateAsync();
+    }
+
+    private async Task LoadCoverAsync(PendingAudiobook book, NfoMetadata? nfo)
+    {
+        var cover = await PendingBooks.LoadCoverAsync(book, nfo);
+        if (_selectedPendingBook != book)
+            return; // the user has moved on to another book
+
+        _coverDataUrl = cover.HasValue
+            ? $"data:{cover.Value.MimeType};base64,{Convert.ToBase64String(cover.Value.Data)}"
+            : null;
+        _isLoadingCover = false;
+        StateHasChanged();
+    }
+
+    private void OpenEditDialog()
+    {
+        if (!CanEditMetadata || _selectedPendingBook == null) return;
+        var book = _selectedPendingBook;
+        var nfo = _nfoMetadata!;
+
+        // The NFO title carries the series ("Dune - The Dune Sequence 12"); the edit works with the bare
+        // title and appends the series itself when it renames. Seeding the suffixed form made every save
+        // on a series book look like a title change and doubled the suffix in the folder name.
+        var nfoTitle = nfo.Title is { Length: > 0 } t
+            ? AudiobookImportService.StripSeriesSuffix(t, nfo.Series ?? book.Series, nfo.SeriesNumber ?? book.SeriesNumber)
+            : null;
+
+        _edit = new PendingBookEdit
+        {
+            Title = nfoTitle ?? book.Title,
+            Author = nfo.Author ?? book.Author,
+            Narrator = nfo.Narrator ?? "",
+            Publisher = nfo.Publisher ?? "",
+            Year = nfo.Year ?? book.Year,
+            SequenceNo = nfo.SeriesNumber,
+            Genres = nfo.Genres.ToList(),
+            Description = TextCleanupService.CleanDescription(nfo.Review)
+        };
+        _editSequenceText = nfo.SeriesNumber?.ToString() ?? "";
+
+        // The Nobel collection is no series: it must never become the first chip and name the book, so
+        // it is kept aside and put back on save.
+        var collections = new[] { nfo.Collection }.Concat(nfo.Collections)
+            .Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _editSeries = collections.Where(c => !IsNobelCollection(c)).ToList();
+        _editNobel = collections.Where(IsNobelCollection).ToList();
+        if (_editSeries.Count == 0 && !string.IsNullOrWhiteSpace(nfo.Series))
+            _editSeries.Add(nfo.Series.Trim()); // an NFO can name the series without a collection
+        _editError = null;
+        _editStatus = null;
+        _showEditDialog = true;
+    }
+
+    private List<string> _editSeries = new();
+    private List<string> _editNobel = new();
+
+    private static bool IsNobelCollection(string name) =>
+        name.Equals(NobelLaureates.SwedishCollection, StringComparison.OrdinalIgnoreCase)
+        || name.Equals(NobelLaureates.EnglishCollection, StringComparison.OrdinalIgnoreCase);
+
+    private int? EditedPart => int.TryParse(_editSequenceText.Trim(), out var part) && part > 0 ? part : null;
+
+    /// <summary>What Save writes as the title, shown while the fields are edited.</summary>
+    private string EditedFullTitle => SeriesTitles.Full(
+        SeriesTitles.Bare(_edit.Title, _selectedPendingBook?.Series, _selectedPendingBook?.SeriesNumber),
+        SeriesTitles.NameOf(_editSeries.FirstOrDefault()), EditedPart);
+
+    private void CloseEditDialog()
+    {
+        if (_isSavingEdit) return;
+        _showEditDialog = false;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_selectedPendingBook == null || _isSavingEdit) return;
+        var book = _selectedPendingBook;
+
+        _edit.SequenceNo = EditedPart;
+        _edit.Collection = _editSeries.FirstOrDefault() ?? "";
+        _edit.Collections = _editSeries.Concat(_editNobel).ToList();
+
+        _isSavingEdit = true;
+        _editError = null;
+        _editStatus = "Saving...";
+        AppState.SetBusy("Saving metadata...");
+        StateHasChanged();
+
+        var progress = new Progress<string>(s =>
+        {
+            _editStatus = s;
+            InvokeAsync(StateHasChanged);
+        });
+        var result = await PendingBooks.ApplyMetadataEditAsync(book, _nfoMetadata, _edit, progress);
+
+        _isSavingEdit = false;
+        AppState.ClearBusy();
+
+        if (!result.Success)
+        {
+            _editError = result.Error ?? "Unknown error";
+            StateHasChanged();
+            return;
+        }
+
+        _showEditDialog = false;
+        _editSuccessMessage = "Saved: " + (result.Summary ?? "done");
+        StateHasChanged();
+
+        // Title/author drive the duplicate check, so run it again for the corrected book
+        _ = CheckForPlexDuplicateAsync();
+    }
+
+    private string CreatePreviewFolderName()
+    {
+        if (_selectedPendingBook == null) return "";
+
+        var parts = new List<string>
+        {
+            $"{_selectedPendingBook.Author} ({_selectedPendingBook.Year})",
+            _selectedPendingBook.Title
+        };
+
+        if (!string.IsNullOrEmpty(_selectedPendingBook.Series))
+        {
+            var seriesPart = _selectedPendingBook.Series;
+            if (_selectedPendingBook.SeriesNumber.HasValue)
+            {
+                seriesPart += $" {_selectedPendingBook.SeriesNumber}";
+            }
+            parts.Add(seriesPart);
+        }
+
+        return string.Join(" - ", parts);
+    }
+
+    private async Task StartImport()
+    {
+        if (_selectedPendingBook == null) return;
+
+        // Capture the book and NFO being imported so clicking another book can't interfere
+        var bookToImport = _selectedPendingBook;
+        var nfoForImport = _nfoMetadata;
+
+        // Calculate target path and check if it exists - always do this check regardless of NFO
+        var libraryPath = GetSelectedLibraryPath();
+        var target = await PendingBooks.InspectImportTargetAsync(bookToImport, libraryPath);
+        var targetPath = target.TargetPath;
+
+        _isReplacingExistingBook = false;
+        _oldPlexBookPath = null;
+
+        if (target.Exists && !string.IsNullOrEmpty(targetPath))
+        {
+            // Analyze files in source and target
+            var sourceFiles = target.SourceFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var targetFiles = target.TargetFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            _duplicateFiles = sourceFiles.Intersect(targetFiles, StringComparer.OrdinalIgnoreCase).ToList();
+            _targetOnlyFiles = targetFiles.Except(sourceFiles, StringComparer.OrdinalIgnoreCase).ToList();
+            _sourceOnlyFiles = sourceFiles.Except(targetFiles, StringComparer.OrdinalIgnoreCase).ToList();
+            _existingFolderTargetPath = targetPath;
+
+            // Show dialog and wait for user choice
+            _existingFolderChoice = new TaskCompletionSource<string?>();
+            _showExistingFolderDialog = true;
+            StateHasChanged();
+
+            var choice = await _existingFolderChoice.Task;
+            _showExistingFolderDialog = false;
+            StateHasChanged();
+
+            if (choice == null)
+            {
+                return; // Cancelled
+            }
+
+            // Mark that we're replacing an existing book
+            _isReplacingExistingBook = true;
+            _oldPlexBookPath = targetPath;
+
+            try
+            {
+                if (choice == "clean_duplicates")
+                {
+                    // Only delete files that exist in both source and target
+                    foreach (var fileName in _duplicateFiles)
+                    {
+                        var filePath = Path.Combine(targetPath, fileName);
+                        if (await FileSource.DeleteFileAsync(filePath))
+                        {
+                            Console.WriteLine($"[CleanDup] Deleted duplicate: {filePath}");
+                        }
+                    }
+                }
+                else if (choice == "replace_all")
+                {
+                    // Clear everything and delete the folder so the import can recreate it
+                    if (await FileSource.DeleteFolderAsync(targetPath))
+                    {
+                        Console.WriteLine($"[Replace] Deleted folder: {targetPath}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Replace] Error cleaning folder: {ex.Message}");
+            }
+        }
+
+        _isImporting = true;
+        _importError = null;
+        _importResult = null;
+        _importProgress = new ImportProgress();
+        _isScanningPlex = false;
+        _isUpdatingMetadata = false;
+        _plexScanStatus = null;
+        _metadataUpdated = false;
+        AppState.SetBusy("Moving book...");
+        StateHasChanged();
+        await Task.Delay(50);
+
+        var progress = new Progress<ImportProgress>(p =>
+        {
+            _importProgress = p;
+            InvokeAsync(StateHasChanged);
+        });
+
+        // Use the library path calculated earlier
+        Console.WriteLine($"[Import] Using library path: {libraryPath} (from selected library: {_selectedLibrary})");
+        _importResult = await PendingBooks.ImportAsync(bookToImport, libraryPath, progress);
+
+        if (!_importResult.Success)
+        {
+            _importError = _importResult.Error;
+            _isImporting = false;
+            AppState.ClearBusy();
+            StateHasChanged();
+            return;
+        }
+
+        _isImporting = false;
+        AppState.ClearBusy();
+
+        // Copy folder.jpg as background.jpg so Plex picks it up as background art during scan
+        if (_importResult?.TargetPath != null)
+        {
+            var folderJpg = Path.Combine(_importResult.TargetPath, "folder.jpg");
+            var backgroundJpg = Path.Combine(_importResult.TargetPath, "background.jpg");
+            // The copy refuses when there is no folder.jpg or background.jpg already exists.
+            if (await FileSource.CopyFileAsync(folderJpg, backgroundJpg))
+            {
+                Console.WriteLine($"Copied folder.jpg -> background.jpg in {_importResult.TargetPath}");
+            }
+        }
+
+        // Step 2: Trigger Plex library scan
+        _isScanningPlex = true;
+        _plexScanStatus = "Searching Plex library...";
+        StateHasChanged();
+
+        var plexLibraryKey = GetPlexLibraryKey(_selectedLibrary);
+        if (string.IsNullOrEmpty(plexLibraryKey))
+        {
+            _plexScanStatus = "Could not find Plex library for " + _selectedLibrary;
+            _isScanningPlex = false;
+            StateHasChanged();
+            return;
+        }
+
+        _plexScanStatus = "Starting Plex scan...";
+        StateHasChanged();
+
+        // Noted before Plex is asked: if this app is closed while it waits for Plex, the
+        // next visit to Move Book writes the metadata instead (FinishEarlierMovesAsync).
+        var followUpFolder = NormalizeFolder(ConvertToPlexServerPath(_importResult!.TargetPath!, plexLibraryKey));
+        await NoteFollowUpAsync(new MoveFollowUp
+        {
+            LibraryKey = plexLibraryKey,
+            LibraryName = _selectedLibrary,
+            Folder = followUpFolder,
+            Author = bookToImport.Author,
+            Title = bookToImport.Title,
+            HasNfo = nfoForImport != null,
+            When = DateTime.Now,
+            Device = DeviceInfo.Current.Name
+        });
+
+        // Determine scan path: use author folder if replacing with different name, otherwise use book folder
+        string localScanPath;
+        if (_isReplacingExistingBook && !string.IsNullOrEmpty(_oldPlexBookPath))
+        {
+            var oldFolderName = Path.GetFileName(_oldPlexBookPath);
+            var newFolderName = Path.GetFileName(_importResult.TargetPath);
+            var isSameName = string.Equals(newFolderName, oldFolderName, StringComparison.OrdinalIgnoreCase);
+
+            if (!isSameName)
+            {
+                // Different name - scan author folder so Plex sees both the deletion and the new folder
+                localScanPath = Path.GetDirectoryName(_importResult.TargetPath)!;
+                Console.WriteLine($"[PlexScan] Replacing with different name - scanning author folder: {localScanPath}");
+            }
+            else
+            {
+                // Same name - scan book folder directly
+                localScanPath = _importResult.TargetPath!;
+                Console.WriteLine($"[PlexScan] Replacing with same name - scanning book folder: {localScanPath}");
+            }
+        }
+        else
+        {
+            // Not replacing - scan book folder directly (faster than scanning entire author folder)
+            localScanPath = _importResult.TargetPath!;
+            Console.WriteLine($"[PlexScan] New book - scanning book folder: {localScanPath}");
+        }
+
+        // Convert local path to Plex server path
+        var scanPath = ConvertToPlexServerPath(localScanPath, plexLibraryKey);
+        Console.WriteLine($"[PlexScan] Converted path: {localScanPath} -> {scanPath}");
+
+        // Show the scan path in status so user can verify
+        _plexScanStatus = $"Scanning: {scanPath}";
+        StateHasChanged();
+
+        var (scanStarted, apiUrl) = await AppState.PlexService.RefreshLibraryPathAsync(plexLibraryKey, scanPath);
+
+        // Show the full API URL for debugging - user can copy and test manually
+        _plexScanStatus = $"API: {apiUrl}";
+        StateHasChanged();
+
+        if (!scanStarted)
+        {
+            _plexScanStatus = $"FAILED! URL: {apiUrl}";
+            _isScanningPlex = false;
+            StateHasChanged();
+            return;
+        }
+
+        // Wait for scan to complete
+        _plexScanStatus = $"Scanning... (API returned 200)";
+        StateHasChanged();
+
+        await WaitForScanComplete(plexLibraryKey);
+
+        _plexScanStatus = "Scan complete!";
+        _isScanningPlex = false;
+        StateHasChanged();
+
+        // Step 3: Verify book was added to Plex and update metadata
+        _isUpdatingMetadata = true;
+        _plexScanStatus = "Looking for the book in Plex...";
+        StateHasChanged();
+
+        var matchingBook = await VerifyAndUpdateMetadata(plexLibraryKey, bookToImport, nfoForImport);
+
+        _isUpdatingMetadata = false;
+
+        if (matchingBook == null)
+        {
+            _plexScanStatus = "Book was not found in Plex after scan. Try scanning the library manually in Plex.";
+            _metadataUpdated = false;
+
+            // Update author's book count to invalidate "fully completed" status
+            // This ensures the author appears in "Update Metadata" list with the new incomplete book
+            await InvalidateAuthorFullyCompletedStatus(plexLibraryKey, bookToImport);
+        }
+        else
+        {
+            _metadataUpdated = true;
+
+            // Step 4: Mark book as completed so it won't show in "Uppdatera metadata" tab
+            MarkBookAsCompleted(matchingBook);
+            await DropFollowUpAsync(followUpFolder);
+        }
+
+        // Step 5: Remove the imported book from the pending list since files have been moved
+        // Do this regardless of whether Plex found it - the source files are gone
+        if (_pendingBooks != null)
+        {
+            _pendingBooks.Remove(bookToImport);
+            Console.WriteLine($"Removed '{bookToImport.Title}' from pending list. {_pendingBooks.Count} books remaining.");
+
+            // Clear selection if the imported book is still selected
+            if (_selectedPendingBook == bookToImport)
+            {
+                _selectedPendingBook = null;
+                _nfoMetadata = null;
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Mark the book as completed so it won't appear in the metadata update list
+    /// </summary>
+    /// <summary>A note that cannot be written never stops the move - it only loses the safety net.</summary>
+    private async Task NoteFollowUpAsync(MoveFollowUp note)
+    {
+        try { await FollowUpStore.AddMoveFollowUpAsync(note); }
+        catch (Exception ex) { Log.Error("MoveBook", $"Noting the metadata follow-up of '{note.Title}'", ex); }
+    }
+
+    private async Task DropFollowUpAsync(string folder)
+    {
+        try { await FollowUpStore.RemoveMoveFollowUpsAsync(new[] { folder }); }
+        catch (Exception ex) { Log.Error("MoveBook", $"Removing the metadata follow-up for {folder}", ex); }
+    }
+
+    private void MarkBookAsCompleted(Models.Metadata matchingBook)
+        => MarkBookAsCompleted(matchingBook, GetPlexLibraryKey(_selectedLibrary), _selectedLibrary);
+
+    private void MarkBookAsCompleted(Models.Metadata matchingBook, string? plexLibraryKey, string? libraryName)
+    {
+        if (matchingBook?.RatingKey == null || matchingBook?.ParentRatingKey == null)
+        {
+            Console.WriteLine("Cannot mark book as completed - missing RatingKey or ParentRatingKey");
+            return;
+        }
+
+        try
+        {
+            if (string.IsNullOrEmpty(plexLibraryKey))
+            {
+                Console.WriteLine("Cannot mark book as completed - no library key");
+                return;
+            }
+
+            // Set the library context for CompletedBooksService
+            CompletedBooksService.CurrentLibraryKey = plexLibraryKey;
+            CompletedBooksService.CurrentLibraryName = libraryName;
+
+            // Mark as completed (use 0 for totalBooks since we don't know the author's total count)
+            CompletedBooksService.MarkBookAsCompleted(
+                matchingBook.ParentRatingKey,
+                matchingBook.RatingKey,
+                0); // 0 means "unknown total" - won't mark author as fully completed
+
+            Console.WriteLine($"Marked book as completed: {matchingBook.Title} (RatingKey: {matchingBook.RatingKey}, Author: {matchingBook.ParentRatingKey}, Library: {plexLibraryKey})");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error marking book as completed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// When a book is added but metadata update fails, we need to update the author's book count
+    /// so that "IsFullyCompleted" returns false (author should appear in metadata update list)
+    /// </summary>
+    private async Task InvalidateAuthorFullyCompletedStatus(string plexLibraryKey, PendingAudiobook bookToImport)
+    {
+        if (string.IsNullOrEmpty(bookToImport.Author))
+        {
+            Console.WriteLine("[InvalidateAuthor] No author name");
+            return;
+        }
+
+        try
+        {
+            // Set library context
+            CompletedBooksService.CurrentLibraryKey = plexLibraryKey;
+            CompletedBooksService.CurrentLibraryName = _selectedLibrary;
+
+            // Search for the author by name in Plex
+            var normalizedAuthorName = NormalizeForComparison(bookToImport.Author);
+            Console.WriteLine($"[InvalidateAuthor] Searching for author: '{bookToImport.Author}' (normalized: '{normalizedAuthorName}')");
+
+            var authors = await AppState.PlexService.GetAuthorsAsync(plexLibraryKey);
+            var matchingAuthor = authors.FirstOrDefault(a =>
+            {
+                var plexAuthorName = NormalizeForComparison(a.Title ?? "");
+                return plexAuthorName.Contains(normalizedAuthorName) || normalizedAuthorName.Contains(plexAuthorName);
+            });
+
+            if (matchingAuthor?.RatingKey == null)
+            {
+                Console.WriteLine($"[InvalidateAuthor] Author '{bookToImport.Author}' not found in Plex library");
+                return;
+            }
+
+            // Get the author's current book count from Plex
+            var bookCount = matchingAuthor.ChildCount ?? 0;
+            Console.WriteLine($"[InvalidateAuthor] Found author '{matchingAuthor.Title}' (RatingKey: {matchingAuthor.RatingKey}) with {bookCount} books");
+
+            // Update the book count - this will make IsFullyCompleted return false
+            // if the author was previously "fully completed" but now has a new incomplete book
+            CompletedBooksService.UpdateAuthorBookCount(matchingAuthor.RatingKey, bookCount);
+
+            Console.WriteLine($"[InvalidateAuthor] Updated author book count to {bookCount}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[InvalidateAuthor] Error: {ex.Message}");
+        }
+    }
+
+    private string? GetPlexLibraryKey(string? libraryName)
+    {
+        // Use the pre-selected library if available
+        if (_selectedPlexLibrary != null)
+        {
+            return _selectedPlexLibrary.Key;
+        }
+
+        if (_plexLibraries == null || string.IsNullOrEmpty(libraryName)) return null;
+
+        // Find library matching by title (case-insensitive)
+        var library = _plexLibraries
+            .Where(l => l.Type == "artist")
+            .FirstOrDefault(l => l.Title?.Equals(libraryName, StringComparison.OrdinalIgnoreCase) == true);
+
+        return library?.Key;
+    }
+
+    /// <summary>
+    /// Get the full local path for the selected library from settings
+    /// </summary>
+    private string GetSelectedLibraryPath()
+    {
+        if (_selectedPlexLibrary?.Key != null)
+        {
+            var mapping = SettingsService.GetLibraryMapping(_selectedPlexLibrary.Key);
+            if (mapping != null && !string.IsNullOrEmpty(mapping.LocalFolderPath))
+            {
+                return mapping.LocalFolderPath;
+            }
+        }
+
+        // Fallback: return empty or show error
+        Console.WriteLine($"[Warning] No library mapping found for {_selectedLibrary}");
+        return "";
+    }
+
+    /// <summary>
+    /// Convert a local path to the equivalent Plex server path
+    /// E.g., "/Volumes/audiobooks/English/Author/Book" -> "/data/audiobooks/English/Author/Book"
+    /// </summary>
+    private string ConvertToPlexServerPath(string localPath, string libraryKey)
+    {
+        var mapping = SettingsService.GetLibraryMapping(libraryKey);
+        if (mapping == null || string.IsNullOrEmpty(mapping.LocalFolderPath))
+        {
+            Console.WriteLine($"[ConvertToPlexServerPath] No mapping found for library {libraryKey}, using local path");
+            return localPath;
+        }
+
+        // Get Plex server path from library Location (more reliable than saved setting)
+        var plexServerPath = _selectedPlexLibrary?.Location?.FirstOrDefault()?.Path;
+        if (string.IsNullOrEmpty(plexServerPath))
+        {
+            // Fallback to saved PlexServerPath
+            plexServerPath = mapping.PlexServerPath;
+        }
+
+        if (string.IsNullOrEmpty(plexServerPath))
+        {
+            Console.WriteLine($"[ConvertToPlexServerPath] No Plex server path available, using local path");
+            return localPath;
+        }
+
+        // Replace the local base path with the Plex server base path
+        if (localPath.StartsWith(mapping.LocalFolderPath, StringComparison.OrdinalIgnoreCase))
+        {
+            var relativePath = localPath.Substring(mapping.LocalFolderPath.Length);
+            var serverPath = plexServerPath.TrimEnd('/') + relativePath;
+            Console.WriteLine($"[ConvertToPlexServerPath] Converted: {localPath} -> {serverPath}");
+            return serverPath;
+        }
+
+        Console.WriteLine($"[ConvertToPlexServerPath] Local path doesn't start with mapping path: {localPath} vs {mapping.LocalFolderPath}");
+        return localPath;
+    }
+
+    /// <summary>
+    /// Get the library folder name from the Plex library path for NFO lookup
+    /// E.g. "/data/audiobooks/English" -> "English"
+    /// </summary>
+    private string GetNfoLibraryName()
+    {
+        var plexPath = _selectedPlexLibrary?.Location?.FirstOrDefault()?.Path;
+        if (string.IsNullOrEmpty(plexPath))
+        {
+            return _selectedLibrary ?? "";
+        }
+
+        // Get the last folder name from the path
+        return Path.GetFileName(plexPath.TrimEnd('/', '\\')) ?? _selectedLibrary ?? "";
+    }
+
+    private async Task WaitForScanComplete(string libraryKey)
+    {
+        // Poll every 5 seconds for up to 2 minutes (24 attempts)
+        for (int i = 0; i < 24; i++)
+        {
+            await Task.Delay(5000);
+
+            var queueSize = await AppState.PlexService.GetLibraryScanQueueSizeAsync(libraryKey);
+            Console.WriteLine($"[WaitForScan] Queue size: {queueSize}, attempt {i + 1}/24");
+
+            if (queueSize == 0)
+            {
+                // Wait an extra 3 seconds after queue is empty for Plex to finish indexing
+                Console.WriteLine("[WaitForScan] Queue empty, waiting 3s for indexing to complete...");
+                _plexScanStatus = "Indexing...";
+                await InvokeAsync(StateHasChanged);
+                await Task.Delay(3000);
+                return;
+            }
+
+            _plexScanStatus = $"Scanning... ({queueSize} in queue)";
+            await InvokeAsync(StateHasChanged);
+        }
+
+        Console.WriteLine("[WaitForScan] Timeout after 2 minutes");
+    }
+
+    /// <summary>
+    /// Verify book was added to Plex and update metadata if NFO is available.
+    /// Returns the matching book if found, null otherwise.
+    /// </summary>
+    private const int VerifyAttempts = 24;   // × 5 s = 2 minutes, like WaitForScanComplete
+
+    private async Task<Models.Metadata?> VerifyAndUpdateMetadata(string libraryKey, PendingAudiobook bookToImport, NfoMetadata? nfoForImport)
+    {
+        if (_importResult?.TargetPath == null)
+            return null;
+
+        // The book is identified by its folder on the server, not by its title: Plex rewrites
+        // titles, and the 30 most recently added albums are not enough on a busy day. Plex lists an album only once its tracks are
+        // analysed, so this waits as long as the scan itself may take.
+        var expectedFolder = NormalizeFolder(ConvertToPlexServerPath(_importResult.TargetPath, libraryKey));
+        var matchingBook = await FindBookInPlexAsync(libraryKey, expectedFolder, bookToImport.Title, bookToImport.Author, VerifyAttempts);
+
+        if (matchingBook?.RatingKey == null)
+        {
+            Console.WriteLine($"[VerifyBook] FAILED: Could not find '{bookToImport.Title}' in Plex after {VerifyAttempts} attempts");
+            return null;
+        }
+
+        // If no NFO metadata, we're done (book exists but no metadata to update)
+        if (nfoForImport == null)
+        {
+            Console.WriteLine("[VerifyBook] Book found in Plex, but no NFO metadata to update");
+            return matchingBook;
+        }
+
+        // Update metadata from NFO - return the book if successful
+        var success = await UpdateMetadataFromNfo(libraryKey, matchingBook, nfoForImport);
+        return success ? matchingBook : null;
+    }
+
+    /// <summary>
+    /// The book in Plex whose tracks lie in <paramref name="expectedFolder"/> (as Plex reports it).
+    /// With more than one attempt it waits between them and shows the progress - the move just asked
+    /// Plex to scan; one attempt is for a book Plex should have listed long ago.
+    /// </summary>
+    private async Task<Models.Metadata?> FindBookInPlexAsync(string libraryKey, string expectedFolder, string title, string author, int attempts)
+    {
+        expectedFolder = NormalizeFolder(expectedFolder);
+        var normalizedTitle = NormalizeForComparison(title);
+        var normalizedAuthor = NormalizeForComparison(author);
+
+        Console.WriteLine($"[VerifyBook] Looking for: '{title}' by '{author}' in {expectedFolder}");
+
+        Models.Metadata? matchingBook = null;
+        Models.Metadata? titleMatch = null;
+
+        for (int attempt = 0; attempt < attempts && matchingBook == null; attempt++)
+        {
+            if (attempts > 1)
+            {
+                await Task.Delay(attempt == 0 ? 2000 : 5000);
+                _plexScanStatus = $"Looking for the book in Plex... ({attempt + 1}/{attempts})";
+                StateHasChanged();
+            }
+
+            var recent = await AppState.PlexService.GetRecentlyAddedBooksAsync(libraryKey, 30);
+            var searched = await AppState.PlexService.SearchBooksAsync(libraryKey, title);
+            var candidates = recent.Concat(searched)
+                .Where(b => b.RatingKey != null)
+                .GroupBy(b => b.RatingKey)
+                .Select(g => g.First())
+                .ToList();
+            Console.WriteLine($"[VerifyBook] Attempt {attempt + 1}: {recent.Count} recent + {searched.Count} by title = {candidates.Count} candidates");
+
+            foreach (var candidate in candidates)
+            {
+                var bookTitle = NormalizeForComparison(candidate.Title ?? "");
+                var bookAuthor = NormalizeForComparison(candidate.ParentTitle ?? "");
+                var titleLike = bookTitle == normalizedTitle || bookTitle.Contains(normalizedTitle) || normalizedTitle.Contains(bookTitle);
+                var authorLike = bookAuthor.Contains(normalizedAuthor) || normalizedAuthor.Contains(bookAuthor);
+                if (!titleLike && !authorLike)
+                    continue; // not worth a request for its tracks
+
+                // The folder decides. One track is enough: a book's files share a folder.
+                var tracks = await AppState.PlexService.GetBookTracksAsync(candidate.RatingKey!);
+                var folder = NormalizeFolder(Path.GetDirectoryName(tracks.FirstOrDefault()?.Media?.FirstOrDefault()?.Part?.FirstOrDefault()?.File ?? ""));
+                if (folder.Length > 0 && folder == expectedFolder)
+                {
+                    Console.WriteLine($"[VerifyBook] MATCH by folder: '{candidate.Title}' by '{candidate.ParentTitle}'");
+                    matchingBook = candidate;
+                    break;
+                }
+
+                // Remembered as a last resort for a library whose path mapping is off.
+                if (titleLike && authorLike && titleMatch == null)
+                    titleMatch = candidate;
+            }
+
+            if (matchingBook == null && attempt == 0)
+            {
+                Console.WriteLine($"[VerifyBook] Recent books in library:");
+                foreach (var book in recent.Take(10))
+                    Console.WriteLine($"[VerifyBook]   - '{book.Title}' by '{book.ParentTitle}'");
+            }
+        }
+
+        if (matchingBook == null && titleMatch != null)
+        {
+            Console.WriteLine($"[VerifyBook] No folder match in {attempts} attempts – taking the title/author match '{titleMatch.Title}' (check the library's server path mapping)");
+            matchingBook = titleMatch;
+        }
+
+        return matchingBook;
+    }
+
+    /// <summary>
+    /// Finishes earlier moves whose Plex metadata was never written: the app was closed while it waited for Plex to list the book. Runs in the background once per page
+    /// open. A note younger than
+    /// <see cref="MoveFollowUps.Grace"/> belongs to a move that is still waiting.
+    /// </summary>
+    private async Task FinishEarlierMovesAsync()
+    {
+        try
+        {
+            var all = await FollowUpStore.ReadMoveFollowUpsAsync();
+            if (all.Count == 0) return;
+
+            var now = DateTime.Now;
+            var finished = new List<string>();
+
+            foreach (var gone in MoveFollowUps.Expired(all, now))
+            {
+                Log.Info("MoveBook", $"Gave up on the metadata of '{gone.Title}', moved {gone.When:d MMM}: Plex never listed {gone.Folder}");
+                finished.Add(gone.Folder);
+            }
+
+            foreach (var note in MoveFollowUps.Due(all, now))
+            {
+                var book = await FindBookInPlexAsync(note.LibraryKey, note.Folder, note.Title, note.Author, attempts: 1);
+                if (book?.RatingKey == null)
+                {
+                    Log.Info("MoveBook", $"'{note.Title}', moved {note.When:d MMM HH:mm}, is not in Plex yet - trying again next time");
+                    continue;
+                }
+
+                if (note.HasNfo)
+                {
+                    var nfo = await PendingBooks.FindNfoByTitleAsync(note.Author, note.Title);
+                    if (nfo == null)
+                    {
+                        // Left incomplete on purpose, so Update Metadata lists it.
+                        Log.Info("MoveBook", $"The NFO of '{note.Title}' was not found - its metadata is left to Update Metadata");
+                        finished.Add(note.Folder);
+                        continue;
+                    }
+                    if (!await UpdateMetadataFromNfo(note.LibraryKey, book, nfo)) continue;
+                }
+
+                MarkBookAsCompleted(book, note.LibraryKey, note.LibraryName);
+                finished.Add(note.Folder);
+                Log.Info("MoveBook", $"Wrote the metadata of '{note.Title}', moved {note.When:d MMM HH:mm} on {note.Device ?? "another device"} - the app was closed before Plex listed the book");
+            }
+
+            if (finished.Count > 0) await FollowUpStore.RemoveMoveFollowUpsAsync(finished);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("MoveBook", "Finishing the metadata of earlier moves", ex);
+        }
+    }
+
+    private async Task<bool> UpdateMetadataFromNfo(string libraryKey, Models.Metadata matchingBook, NfoMetadata? nfoMetadata)
+    {
+        if (nfoMetadata == null || matchingBook?.RatingKey == null)
+            return false;
+
+        // Fetch full book details from Plex to compare
+        var plexBook = await AppState.PlexService.GetBookDetailsAsync(matchingBook.RatingKey);
+        if (plexBook == null)
+        {
+            Console.WriteLine("Could not fetch book details from Plex");
+            return true; // Book exists but couldn't get details - still consider it a success
+        }
+
+        // Get existing values from Plex
+        var existingNarrators = plexBook.Style?.Select(s => s.tag).Where(t => !string.IsNullOrEmpty(t)).ToList() ?? new List<string?>();
+        var existingGenres = plexBook.Genre?.Select(g => g.tag).Where(t => !string.IsNullOrEmpty(t)).Cast<string>().ToList() ?? new List<string>();
+        var existingCollections = plexBook.Collection?.Select(c => c.tag).Where(t => !string.IsNullOrEmpty(t)).ToList() ?? new List<string?>();
+        var existingSummary = plexBook.Summary ?? "";
+        var existingPublisher = plexBook.Studio ?? "";
+
+        // Prepare NFO values for comparison
+        var nfoNarrators = !string.IsNullOrEmpty(nfoMetadata.Narrator)
+            ? nfoMetadata.Narrator.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(n => n.Trim()).ToList()
+            : new List<string>();
+
+        var nfoGenres = nfoMetadata.Genres ?? new List<string>();
+
+        // Use Collection first, then Series as fallback for Plex collections
+        var collectionName = !string.IsNullOrEmpty(nfoMetadata.Collection)
+            ? nfoMetadata.Collection
+            : nfoMetadata.Series;
+
+        var nfoSummary = nfoMetadata.Review ?? "";
+        var nfoPublisher = nfoMetadata.Publisher ?? "";
+
+        // Only update fields that differ from Plex (and where NFO has data)
+        List<string>? narratorsToUpdate = null;
+        if (nfoNarrators.Count > 0 && !existingNarrators.Any())
+        {
+            // Plex has no narrators, add from NFO
+            narratorsToUpdate = nfoNarrators;
+            Console.WriteLine($"Will update narrators: {string.Join(", ", nfoNarrators)}");
+        }
+
+        List<string>? genresToAdd = null;
+        if (nfoGenres.Count > 0)
+        {
+            // Only add genres that don't already exist in Plex (case-insensitive)
+            var existingGenresLower = existingGenres.Select(g => g.ToLowerInvariant()).ToHashSet();
+            genresToAdd = nfoGenres.Where(g => !existingGenresLower.Contains(g.ToLowerInvariant())).ToList();
+            if (genresToAdd.Count > 0)
+            {
+                Console.WriteLine($"Will add genres: {string.Join(", ", genresToAdd)}");
+            }
+            else
+            {
+                genresToAdd = null;
+            }
+        }
+
+        // A genre an old ID3v2.3 tag merged into one ("Deckare/Thriller") goes once each of its parts
+        // is a genre of the book's own - Plex listed the merged one from the files, the NFO adds the parts.
+        var mergedGenres = MergedGenres.In(existingGenres.Concat(genresToAdd ?? new List<string>()));
+        existingGenres = existingGenres.Where(g => !mergedGenres.Contains(g, StringComparer.OrdinalIgnoreCase)).ToList();
+
+        // The NFO can name several collections: a crossover novel genuinely belongs to two series,
+        // and Plex holds a book in as many as it is given. Existing ones on the book are kept.
+        List<string>? collectionsToUpdate = null;
+        var wanted = new List<string>();
+        if (!string.IsNullOrEmpty(collectionName)) wanted.Add(collectionName);
+        foreach (var extra in nfoMetadata.Collections ?? new List<string>())
+            if (!string.IsNullOrWhiteSpace(extra) && !wanted.Contains(extra, StringComparer.OrdinalIgnoreCase))
+                wanted.Add(extra);
+        // A laureate's book prepared before Prepare Book knew the Nobel list still gets its collection.
+        var nobel = NobelLaureates.CollectionFor(nfoMetadata.Author ?? matchingBook.ParentTitle,
+            AppState.Libraries?.FirstOrDefault(l => l.Key == libraryKey)?.Language);
+        if (nobel != null && !wanted.Contains(nobel, StringComparer.OrdinalIgnoreCase))
+            wanted.Add(nobel);
+
+        var missing = wanted
+            .Where(c => !existingCollections.Any(e => e?.Equals(c, StringComparison.OrdinalIgnoreCase) == true))
+            .ToList();
+        if (missing.Count > 0)
+        {
+            collectionsToUpdate = existingCollections
+                .Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e!)
+                .Concat(missing)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            Console.WriteLine($"Will update collections: {string.Join(", ", collectionsToUpdate)}");
+        }
+
+        string? summaryToUpdate = null;
+        if (!string.IsNullOrWhiteSpace(nfoSummary) && string.IsNullOrWhiteSpace(existingSummary))
+        {
+            summaryToUpdate = nfoSummary;
+            Console.WriteLine("Will update summary/review");
+        }
+
+        string? publisherToUpdate = null;
+        if (!string.IsNullOrWhiteSpace(nfoPublisher) && string.IsNullOrWhiteSpace(existingPublisher))
+        {
+            publisherToUpdate = nfoPublisher;
+            Console.WriteLine($"Will update publisher: {nfoPublisher}");
+        }
+
+        int? yearToUpdate = null;
+        string? dateToUpdate = null;
+        if (nfoMetadata.Year.HasValue)
+        {
+            // The date the book sorts by: part N of a series the year's Nth day, else the edition
+            // date the NFO carries, else 1 January (ReleaseDates). Plex took only the year from the tags.
+            var inSeries = !string.IsNullOrWhiteSpace(nfoMetadata.Series) || !string.IsNullOrWhiteSpace(nfoMetadata.Collection);
+            var wantedDate = ReleaseDates.For(nfoMetadata.Year.Value, inSeries ? nfoMetadata.SeriesNumber : null,
+                AudiobookImportService.NfoReleaseDate(nfoMetadata));
+            if (plexBook.OriginallyAvailableAt != wantedDate)
+            {
+                yearToUpdate = nfoMetadata.Year;
+                dateToUpdate = wantedDate;
+                Console.WriteLine($"Will update year: {nfoMetadata.Year} ({wantedDate})");
+            }
+        }
+
+        // Only call update if we have something to update
+        if (narratorsToUpdate != null || genresToAdd != null || collectionsToUpdate != null ||
+            summaryToUpdate != null || publisherToUpdate != null || yearToUpdate != null)
+        {
+            await AppState.PlexService.UpdateBookMetadataAsync(
+                matchingBook.RatingKey,
+                newGenres: genresToAdd,
+                existingGenres: existingGenres, // Preserve existing genres
+                narrators: narratorsToUpdate,
+                summary: summaryToUpdate,
+                publisher: publisherToUpdate,
+                collections: collectionsToUpdate,
+                originalYear: yearToUpdate,
+                releaseDate: dateToUpdate
+            );
+            Console.WriteLine("Metadata updated successfully");
+        }
+        else
+        {
+            Console.WriteLine("No metadata updates needed - Plex already has all data");
+        }
+
+        foreach (var merged in mergedGenres)
+        {
+            if (await AppState.PlexService.RemoveBookGenreAsync(libraryKey, matchingBook.RatingKey, merged))
+                Log.Info("MoveBook", $"Took the merged genre '{merged}' off '{matchingBook.Title}' - its parts are genres of their own");
+            else
+                Log.Info("MoveBook", $"Could not take the merged genre '{merged}' off '{matchingBook.Title}'");
+        }
+
+        return true;
+    }
+
+    /// <summary>A folder path as Plex reports it, comparable: NFC, forward slashes, no trailing slash.</summary>
+    private static string NormalizeFolder(string? path) => MoveFollowUps.NormalizeFolder(path);
+
+    private static string NormalizeForComparison(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+
+        // First normalize to NFC (composed form) so that accented letters are single characters
+        // macOS uses NFD (decomposed) (letter + combining mark)
+        var normalized = input.Normalize(System.Text.NormalizationForm.FormC);
+
+        return normalized
+            .ToLowerInvariant()
+            .Replace("ø", "o")
+            .Replace("ö", "o")
+            .Replace("ä", "a")
+            .Replace("å", "a")
+            .Replace("æ", "ae")
+            .Replace("ü", "u")
+            .Replace("é", "e")
+            .Replace("è", "e")
+            .Replace("ê", "e")
+            .Replace("-", " ")
+            .Replace("_", " ")
+            .Replace(".", " ")
+            .Trim();
+    }
+
+    private async Task TryReconnect()
+    {
+        await PendingBooks.TryReconnectAsync();
+        StateHasChanged();
+    }
+
+    private void OnFolderAccessGranted(object? sender, string path)
+    {
+        // Re-check the Ready folder once access has been granted elsewhere
+        if (PendingBooks.IsConnected) return;
+        InvokeAsync(async () =>
+        {
+            await PendingBooks.TryReconnectAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        FolderPicker.AccessGranted -= OnFolderAccessGranted;
+        AppState.OnStateChanged -= OnAppStateChanged;
+    }
+
+    private async Task RequestFolderAccess()
+    {
+        _isRequestingAccess = true;
+        StateHasChanged();
+
+        try
+        {
+            await PendingBooks.RequestAccessAsync();
+        }
+        finally
+        {
+            _isRequestingAccess = false;
+            StateHasChanged();
+        }
+    }
+
+    // Library confirmation dialog methods
+    private void ShowLibraryConfirmDialog()
+    {
+        _showLibraryConfirmDialog = true;
+        StateHasChanged();
+    }
+
+    private void CloseLibraryConfirmDialog()
+    {
+        _showLibraryConfirmDialog = false;
+        StateHasChanged();
+    }
+
+    private async Task OnLibraryConfirmed(Models.Directory library)
+    {
+        // Update the app-wide library (AppState persists it)
+        AppState.SelectLibrary(library);
+
+        var folderName = GetNfoLibraryName();
+        Console.WriteLine($"[AddAudiobooks.OnLibraryConfirmed] Library: {library.Title}, Path: {library.Location?.FirstOrDefault()?.Path}, FolderName: {folderName}");
+
+        // Update NFO TargetLibrary if it differs
+        await UpdateNfoTargetLibrary(library.Title);
+
+        // Close dialog
+        _showLibraryConfirmDialog = false;
+        StateHasChanged();
+
+        // Re-run duplicate check against the newly selected library
+        await CheckForPlexDuplicateAsync();
+
+        // If duplicate found, show comparison dialog instead of importing directly
+        if (_existingPlexBook != null)
+        {
+            _showDuplicateComparisonDialog = true;
+            StateHasChanged();
+            return;
+        }
+
+        await StartImport();
+    }
+
+    private async Task CheckForPlexDuplicateAsync()
+    {
+        if (_selectedPendingBook == null) return;
+
+        var plexLibraryKey = GetPlexLibraryKey(_selectedLibrary);
+        if (string.IsNullOrEmpty(plexLibraryKey)) return;
+
+        _isCheckingPlex = true;
+        _existingPlexBook = null;
+        _existingPlexBookPath = null;
+        _existingPlexTrackCount = 0;
+        _existingPlexTotalSize = 0;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            // The pending book's title/author come from the on-disk Done folder name, which macOS returns in
+            // NFD (decomposed accents); Plex's API returns NFC. Compare and search in NFC, otherwise a title
+            // like "Les Misérables" never matches its Plex copy and the duplicate goes undetected.
+            static string Nfc(string? s) => (s ?? "").Normalize(System.Text.NormalizationForm.FormC);
+
+            var titleToSearch = Nfc(_selectedPendingBook.Title);
+            if (string.IsNullOrWhiteSpace(titleToSearch)) return;
+
+            Console.WriteLine($"[PlexDuplicate] Searching library '{_selectedLibrary}' (key={plexLibraryKey}) for '{titleToSearch}'");
+
+            var searchResults = await AppState.PlexService.SearchBooksAsync(plexLibraryKey, titleToSearch);
+            Console.WriteLine($"[PlexDuplicate] Search returned {searchResults.Count} results");
+
+            // Plex may store the title as "BookTitle - SeriesName N" when metadata is taken
+            // from the folder name. Strip that suffix before comparing so parts 1 and 4 of
+            // the same series don't match each other on the shared series name.
+            var titleLower = StripSeriesSuffix(titleToSearch).ToLowerInvariant();
+            var authorLower = Nfc(_selectedPendingBook.Author).ToLowerInvariant();
+
+            foreach (var book in searchResults)
+            {
+                var bookTitleLower = StripSeriesSuffix(Nfc(book.Title)).ToLowerInvariant();
+                var bookAuthorLower = Nfc(book.ParentTitle).ToLowerInvariant();
+
+                var titleMatch = bookTitleLower == titleLower;
+
+                var authorMatch = string.IsNullOrEmpty(authorLower) ||
+                                  string.IsNullOrEmpty(bookAuthorLower) ||
+                                  bookAuthorLower.Contains(authorLower.Split(' ').LastOrDefault() ?? "") ||
+                                  authorLower.Contains(bookAuthorLower.Split(' ').LastOrDefault() ?? "");
+
+                if (titleMatch && authorMatch)
+                {
+                    _existingPlexBook = book;
+
+                    var tracks = await AppState.PlexService.GetBookTracksAsync(book.RatingKey!);
+                    _existingPlexTrackCount = tracks.Count;
+
+                    var allParts = tracks
+                        .SelectMany(t => t.Media ?? Array.Empty<MediaInfo>())
+                        .SelectMany(m => m.Part ?? Array.Empty<Part>())
+                        .ToList();
+
+                    _existingPlexTotalSize = allParts.Sum(p => p.Size ?? 0);
+
+                    var firstFilePath = allParts.FirstOrDefault()?.File;
+                    if (!string.IsNullOrEmpty(firstFilePath))
+                    {
+                        _existingPlexBookPath = Path.GetDirectoryName(firstFilePath);
+                        Console.WriteLine($"[PlexDuplicate] Book folder path: {_existingPlexBookPath}");
+                    }
+
+                    Console.WriteLine($"[PlexDuplicate] Found: {book.Title} by {book.ParentTitle}, {_existingPlexTrackCount} tracks, {FormatFileSize(_existingPlexTotalSize)}");
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PlexDuplicate] Error: {ex.Message}");
+        }
+        finally
+        {
+            _isCheckingPlex = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task DeleteOldPlexBookAsync()
+    {
+        if (_existingPlexBook?.RatingKey == null) return;
+
+        var page = Application.Current?.Windows[0]?.Page;
+        if (page == null) return;
+
+        // Convert Plex server path to local path for display and deletion
+        string? localPath = null;
+        if (!string.IsNullOrEmpty(_existingPlexBookPath))
+            localPath = ConvertPlexServerPathToLocal(_existingPlexBookPath);
+
+        var confirmed = await page.DisplayAlert(
+            "Delete old version?",
+            $"This will delete \"{_existingPlexBook.Title}\" by {_existingPlexBook.ParentTitle} and remove the files.\n\n{_existingPlexTrackCount} tracks, {FormatFileSize(_existingPlexTotalSize)}\n\nPath: {localPath ?? _existingPlexBookPath}",
+            "Delete",
+            "Cancel");
+
+        if (!confirmed) return;
+
+        try
+        {
+            // 1. Delete local files
+            if (!string.IsNullOrEmpty(localPath) && await FileSource.DeleteFolderAsync(localPath))
+            {
+                Console.WriteLine($"[DeleteOldPlex] Deleted folder: {localPath}");
+            }
+            else
+            {
+                Console.WriteLine($"[DeleteOldPlex] Folder not found: {localPath}");
+                await page.DisplayAlert("Error", $"Could not find folder to delete:\n{localPath}", "OK");
+                return;
+            }
+
+            // 2. Remove the book from Plex's DB immediately via the API. The folder scan below is async and
+            //    Plex keeps deleted items in its trash, so without this the duplicate check that runs on the
+            //    next "Move to Plex" still finds the (live) entry and re-blocks the import until an app
+            //    restart. DeleteBookFromPlexAsync removes the metadata entry right away.
+            if (!string.IsNullOrEmpty(_existingPlexBook.RatingKey))
+            {
+                var removed = await AppState.PlexService.DeleteBookFromPlexAsync(_existingPlexBook.RatingKey);
+                Console.WriteLine($"[DeleteOldPlex] Plex DB delete (ratingKey={_existingPlexBook.RatingKey}): {removed}");
+            }
+
+            // 3. Trigger a Plex scan on the parent (author) folder as a fallback so Plex reconciles the folder
+            var plexLibraryKey = GetPlexLibraryKey(_selectedLibrary);
+            if (!string.IsNullOrEmpty(plexLibraryKey) && !string.IsNullOrEmpty(_existingPlexBookPath))
+            {
+                var authorServerPath = Path.GetDirectoryName(_existingPlexBookPath)!;
+                Console.WriteLine($"[DeleteOldPlex] Scanning author folder: {authorServerPath}");
+                await AppState.PlexService.RefreshLibraryPathAsync(plexLibraryKey, authorServerPath);
+            }
+
+            // 4. Clear state
+            _existingPlexBook = null;
+            _existingPlexBookPath = null;
+            _existingPlexTrackCount = 0;
+            _existingPlexTotalSize = 0;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[DeleteOldPlex] Error: {ex.Message}");
+            await page.DisplayAlert("Error", $"Failed to delete old version: {ex.Message}", "OK");
+        }
+    }
+
+    private void CloseDuplicateComparisonDialog()
+    {
+        _showDuplicateComparisonDialog = false;
+        StateHasChanged();
+    }
+
+    private void ResolveExistingFolderDialog(string? choice)
+    {
+        _showExistingFolderDialog = false;
+        _existingFolderChoice?.TrySetResult(choice);
+        StateHasChanged();
+    }
+
+    private void OnCleanDuplicatesClicked() => ResolveExistingFolderDialog("clean_duplicates");
+    private void OnReplaceAllClicked() => ResolveExistingFolderDialog("replace_all");
+    private void OnCancelExistingFolderClicked() => ResolveExistingFolderDialog(null);
+
+    private async Task DeletePlexVersionAndProceed()
+    {
+        _showDuplicateComparisonDialog = false;
+        StateHasChanged();
+
+        // Delete the existing Plex book (reuse existing logic)
+        await DeleteOldPlexBookAsync();
+
+        // Proceed with import
+        await StartImport();
+    }
+
+    private async Task DeleteLocalAndCancel()
+    {
+        _showDuplicateComparisonDialog = false;
+
+        if (_selectedPendingBook == null) return;
+
+        var page = Application.Current?.Windows[0]?.Page;
+        if (page == null) return;
+
+        var confirmed = await page.DisplayAlert(
+            "Delete local book?",
+            $"This will permanently delete the local folder:\n\n{_selectedPendingBook.SourcePath}",
+            "Delete",
+            "Cancel");
+
+        if (!confirmed) return;
+
+        try
+        {
+            if (await FileSource.DeleteFolderAsync(_selectedPendingBook.SourcePath))
+            {
+                Console.WriteLine($"[DeleteLocal] Deleted: {_selectedPendingBook.SourcePath}");
+            }
+
+            // Remove from list
+            _pendingBooks?.Remove(_selectedPendingBook);
+            _selectedPendingBook = null;
+            _nfoMetadata = null;
+            _existingPlexBook = null;
+            _existingPlexBookPath = null;
+            _existingPlexTrackCount = 0;
+            _existingPlexTotalSize = 0;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[DeleteLocal] Error: {ex.Message}");
+            await page.DisplayAlert("Error", $"Failed to delete local book: {ex.Message}", "OK");
+        }
+    }
+
+    private void ToggleLibraryDropdown(PendingAudiobook book)
+    {
+        _libraryDropdownBook = _libraryDropdownBook == book ? null : book;
+    }
+
+    private async Task ChangeBookTargetLibrary(PendingAudiobook book, string newLibraryTitle)
+    {
+        _libraryDropdownBook = null;
+
+        // The library shown after a restart is read from the NFO's targetLibrary by the next scan, so the
+        // change only sticks if we actually update the NFO file. Locate it (stable folderName match first,
+        // then the reconstructed filename), update the JSON and move the file into the new library's folder.
+        NfoMetadata? nfo = null;
+        try { nfo = await PendingBooks.FindNfoAsync(book, exactOnly: true); }
+        catch (Exception ex) { Console.WriteLine($"[Move] Error finding NFO for '{book.Title}': {ex.Message}"); }
+
+        if (nfo != null && !string.IsNullOrEmpty(nfo.FilePath))
+        {
+            try
+            {
+                await ReassignNfoToLibraryAsync(nfo.FilePath, newLibraryTitle);
+                await MoveDoneBookToLibraryAsync(book, newLibraryTitle); // relocate the Done folder into the right library too
+                book.TargetLibrary = newLibraryTitle; // only after the NFO is persisted, so the UI matches disk
+                Console.WriteLine($"[Move] Changed '{book.Title}' target library to '{newLibraryTitle}'");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Move] Error updating NFO for '{book.Title}': {ex.Message}");
+                await ShowMoveFailedAlert(book.Title, ex.Message);
+            }
+        }
+        else
+        {
+            // No NFO on disk -> an in-memory-only change would silently revert on restart. Tell the user
+            // instead of pretending it moved.
+            Console.WriteLine($"[Move] No NFO found for '{book.Title}'; library change not persisted");
+            await ShowMoveFailedAlert(book.Title, "the NFO file could not be found");
+        }
+
+        // If this was the selected book, deselect it since it will disappear from the filtered list
+        if (_selectedPendingBook == book)
+        {
+            _selectedPendingBook = null;
+            _nfoMetadata = null;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task UpdateNfoTargetLibrary(string newLibraryTitle)
+    {
+        if (_nfoMetadata == null || string.IsNullOrEmpty(_nfoMetadata.FilePath)) return;
+        if (_nfoMetadata.TargetLibrary == newLibraryTitle) return;
+
+        try
+        {
+            var newPath = await ReassignNfoToLibraryAsync(_nfoMetadata.FilePath, newLibraryTitle);
+            _nfoMetadata.FilePath = newPath;
+            _nfoMetadata.TargetLibrary = newLibraryTitle;
+            if (_selectedPendingBook != null)
+                await MoveDoneBookToLibraryAsync(_selectedPendingBook, newLibraryTitle); // relocate the Done folder too
+            Console.WriteLine($"[NFO] Updated TargetLibrary to '{newLibraryTitle}' in {newPath}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[NFO] Error updating TargetLibrary: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Reassign an existing NFO to a different Plex library: its embedded JSON gets the new
+    /// targetLibrary/targetFolder and the file moves into NFOs/&lt;newCategory&gt;/&lt;author&gt;/,
+    /// which is what the next scan reads. Returns the (possibly new) file path.
+    /// </summary>
+    private async Task<string> ReassignNfoToLibraryAsync(string nfoFilePath, string newLibraryTitle)
+    {
+        // Category folder = last segment of the new library's local-folder mapping (same rule PrepareAudiobook uses).
+        var mapping = SettingsService.GetLibraryMappingByTitle(newLibraryTitle);
+        var newCategoryFolder = !string.IsNullOrEmpty(mapping?.LocalFolderPath)
+            ? Path.GetFileName(mapping!.LocalFolderPath.TrimEnd('/', '\\'))
+            : null;
+
+        return await PendingBooks.ReassignNfoAsync(nfoFilePath, newLibraryTitle, newCategoryFolder);
+    }
+
+    /// <summary>
+    /// Move a pending book's Done folder into the new library's category subfolder
+    /// (Done/&lt;category&gt;/&lt;author&gt;/&lt;book&gt;), so a book that landed in the wrong library is also
+    /// physically relocated — not just its NFO. Updates book.SourcePath. Non-fatal on failure.
+    /// </summary>
+    private async Task MoveDoneBookToLibraryAsync(PendingAudiobook book, string newLibraryTitle)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(book.SourcePath) || !await FileSource.ExistsAsync(book.SourcePath)) return;
+
+            var mapping = SettingsService.GetLibraryMappingByTitle(newLibraryTitle);
+            var newCategory = !string.IsNullOrEmpty(mapping?.LocalFolderPath)
+                ? Path.GetFileName(mapping!.LocalFolderPath.TrimEnd('/', '\\'))
+                : null;
+            if (string.IsNullOrEmpty(newCategory)) return;
+
+            var donePath = PendingBooks.DoneFolderPath;
+            var authorName = Path.GetFileName(Path.GetDirectoryName(book.SourcePath) ?? "");
+            var bookFolderName = Path.GetFileName(book.SourcePath);
+            var newBookPath = Path.Combine(donePath, newCategory, authorName, bookFolderName);
+
+            if (string.Equals(Path.GetFullPath(newBookPath), Path.GetFullPath(book.SourcePath), StringComparison.OrdinalIgnoreCase))
+                return; // already in the right place
+
+            var oldAuthorDir = Path.GetDirectoryName(book.SourcePath);
+            var oldCategoryDir = Path.GetDirectoryName(oldAuthorDir);
+
+            // Refuses when the target exists, so an existing book is never clobbered.
+            if (!await FileSource.MoveFolderAsync(book.SourcePath, newBookPath)) return;
+            book.SourcePath = newBookPath;
+            Console.WriteLine($"[Move] Moved Done folder to {newBookPath}");
+
+            // Clean up now-empty old author / category folders (but never the Done root itself).
+            if (oldAuthorDir != null) await FileSource.DeleteFolderIfEmptyAsync(oldAuthorDir);
+            if (oldCategoryDir != null &&
+                !string.Equals(Path.GetFullPath(oldCategoryDir), Path.GetFullPath(donePath), StringComparison.OrdinalIgnoreCase))
+                await FileSource.DeleteFolderIfEmptyAsync(oldCategoryDir);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Move] Done folder move failed for '{book.Title}': {ex.Message}");
+        }
+    }
+
+    private async Task ShowMoveFailedAlert(string title, string reason)
+    {
+        var page = Application.Current?.Windows[0]?.Page;
+        if (page == null) return;
+        await page.DisplayAlert(
+            "Couldn't move book",
+            $"The library for \"{title}\" could not be changed: {reason}.\n\nThe NFO file was not updated, so the change would be lost on restart.",
+            "OK");
+    }
+
+    private string? ConvertPlexServerPathToLocal(string serverPath)
+    {
+        var plexLibraryKey = GetPlexLibraryKey(_selectedLibrary);
+        if (string.IsNullOrEmpty(plexLibraryKey)) return null;
+
+        var mapping = SettingsService.GetLibraryMapping(plexLibraryKey);
+        if (mapping == null || string.IsNullOrEmpty(mapping.LocalFolderPath)) return null;
+
+        var plexServerBasePath = _selectedPlexLibrary?.Location?.FirstOrDefault()?.Path;
+        if (string.IsNullOrEmpty(plexServerBasePath))
+            plexServerBasePath = mapping.PlexServerPath;
+
+        if (string.IsNullOrEmpty(plexServerBasePath)) return null;
+
+        if (serverPath.StartsWith(plexServerBasePath, StringComparison.OrdinalIgnoreCase))
+        {
+            var relativePath = serverPath.Substring(plexServerBasePath.Length);
+            return mapping.LocalFolderPath.TrimEnd('/') + relativePath;
+        }
+
+        Console.WriteLine($"[ConvertPlexServerPathToLocal] Server path doesn't match base: {serverPath} vs {plexServerBasePath}");
+        return null;
+    }
+
+    private static string FormatFileSize(long bytes) => FormatHelper.FileSize(bytes);
+
+    // Plex may have a book's Title set to the raw folder name "BookTitle - SeriesName N".
+    // Strip that trailing series part so title comparison isn't fooled by a shared series name.
+    private static string StripSeriesSuffix(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return title ?? string.Empty;
+        var match = System.Text.RegularExpressions.Regex.Match(title, @"^(.+)\s-\s.+\s+\d+\s*$");
+        return match.Success ? match.Groups[1].Value.Trim() : title.Trim();
+    }
+}

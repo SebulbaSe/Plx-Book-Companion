@@ -1,0 +1,904 @@
+@page "/single-track"
+@layout AppShellLayout
+@using PlxBookCompanion.Models
+@using PlexMetadata = PlxBookCompanion.Models.Metadata
+@inject PlexService PlexService
+@inject AppStateService AppState
+@inject SettingsService SettingsService
+@inject BookOperationsService BookOps
+@inject AudioAnalysisService Analysis
+@inject BookSplitService BookSplitService
+@implements IDisposable
+
+<div class="page-wrapper">
+    <div class="page-header">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h4 class="page-title">Single Track Books</h4>
+                <span class="text-muted">Books with only 1 audio file in Plex</span>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-primary btn-sm" @onclick="LoadBooksAsync" disabled="@_isLoading">
+                    @if (_isLoading)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1"></span>
+                    }
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" class="me-1">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Refresh
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="page-content">
+        @if (_isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border" style="color: var(--plex-orange);"></div>
+                <p class="mt-3 text-muted">Loading books from Plex...</p>
+            </div>
+        }
+        else if (_singleTrackBooks.Count == 0)
+        {
+            <div class="empty-state">
+                <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1" style="color: var(--text-muted);">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <h5 class="mt-3">No Single Track Books Found</h5>
+                <p class="text-muted">All books in your library have multiple tracks.</p>
+            </div>
+        }
+        else
+        {
+            <div class="mb-3">
+                <div class="text-muted mb-2">Found @_singleTrackBooks.Count single track book(s) out of @_totalBooks total</div>
+                <input type="text" class="form-control form-control-sm"
+                       placeholder="Filter by title or author..."
+                       @bind="_filterText" @bind:event="oninput" />
+            </div>
+
+            <div class="book-list @((_isSplitting || _showTimeSplitDialog) ? "locked" : "")">
+                @foreach (var book in FilteredBooks)
+                {
+                    <div class="book-item @(_selectedBook?.RatingKey == book.RatingKey ? "selected" : "")"
+                         @onclick="() => SelectBook(book)">
+                        <div class="book-cover">
+                            @if (_imageCache.TryGetValue(book.RatingKey ?? "", out var cachedImage))
+                            {
+                                <img src="@cachedImage" alt="@book.Title" />
+                            }
+                            else if (!string.IsNullOrEmpty(book.Thumb))
+                            {
+                                <div class="no-cover loading">
+                                    <div class="spinner-border spinner-border-sm"></div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="no-cover">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                    </svg>
+                                </div>
+                            }
+                        </div>
+                        <div class="book-info">
+                            <div class="book-title">@book.Title</div>
+                            <div class="book-author">@(book.ParentTitle ?? "Unknown Author")</div>
+                            @if (book.Year.HasValue)
+                            {
+                                <div class="book-year">@book.Year</div>
+                            }
+                            @if (book.Duration.HasValue)
+                            {
+                                <div class="book-duration">@FormatDuration(book.Duration.Value)</div>
+                            }
+                        </div>
+                        <div class="book-actions">
+                            <span class="badge bg-warning text-dark">1 track</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@if (_selectedBook != null)
+{
+    <div class="detail-panel">
+        <div class="detail-header">
+            <h5>@_selectedBook.Title</h5>
+            <button class="btn-close" @onclick="() => { _selectedBook = null; _selectedTrack = null; _selectedBookImage = null; }"></button>
+        </div>
+        <div class="detail-content">
+            @{
+                var filePath = GetFilePath();
+                var fileSize = GetFileSize();
+                var fileType = GetFileType();
+            }
+            @if (_selectedTrack != null && (filePath != null || fileSize != null))
+            {
+                <div class="file-info-box">
+                    @{
+                        var trackDuration = _selectedTrack?.Duration ?? _selectedBook?.Duration;
+                    }
+                    @if (fileType != null || fileSize != null || trackDuration != null || _chapterInfo != null)
+                    {
+                        <div class="file-badges">
+                            @if (fileType != null)
+                            {
+                                <span class="badge bg-info">@fileType</span>
+                            }
+                            @if (fileSize != null)
+                            {
+                                <span class="badge bg-secondary">@FormatFileSize(fileSize.Value)</span>
+                            }
+                            @if (trackDuration != null)
+                            {
+                                <span class="badge bg-dark">@FormatDuration(trackDuration.Value)</span>
+                            }
+                            @if (_chapterInfo != null)
+                            {
+                                @if (_chapterInfo.Chapters.Count > 0)
+                                {
+                                    <span class="badge bg-success">@_chapterInfo.Chapters.Count chapters</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning text-dark">No chapters</span>
+                                }
+                            }
+                            else if (_isLoadingChapters)
+                            {
+                                <span class="badge bg-secondary">
+                                    <span class="spinner-border spinner-border-sm" style="width: 0.7rem; height: 0.7rem;"></span>
+                                </span>
+                            }
+                        </div>
+                    }
+                    @if (filePath != null)
+                    {
+                        <div class="file-path" title="@filePath">@Path.GetFileName(filePath)</div>
+                    }
+                </div>
+
+                @* Chapter or time-based split section *@
+                @if (_chapterInfo != null)
+                {
+                    var canSplitByChapters = _chapterInfo.Chapters.Count > 0;
+                    var canSplitByTime = !canSplitByChapters && _chapterInfo.DurationSeconds >= 1800;
+                    var tooShort = !canSplitByChapters && _chapterInfo.DurationSeconds < 1800;
+
+                    <div class="split-section">
+                        @if (_isSplitting)
+                        {
+                            <div class="split-progress">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span>@_splitProgress?.Step</span>
+                                    @if (_splitProgress?.TotalChapters > 0)
+                                    {
+                                        <span>@_splitProgress?.CurrentChapter / @_splitProgress?.TotalChapters</span>
+                                    }
+                                </div>
+                                <div class="progress">
+                                    <div class="progress-bar bg-success" role="progressbar"
+                                         style="width: @((_splitProgress?.Percent ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%">
+                                    </div>
+                                </div>
+                                <div class="d-flex justify-content-between align-items-center mt-2 text-muted small">
+                                    <span>
+                                        @if (_splitProgress?.ElapsedTime != null)
+                                        {
+                                            @FormatTimeSpan(_splitProgress.ElapsedTime.Value)
+                                        }
+                                    </span>
+                                    <span>
+                                        @if (_splitProgress?.EstimatedCompletionTime != null)
+                                        {
+                                            <text>Done: @_splitProgress.EstimatedCompletionTime.Value.ToString("HH:mm")</text>
+                                        }
+                                        else if (_splitProgress?.Percent < 15)
+                                        {
+                                            <text>Calculating...</text>
+                                        }
+                                    </span>
+                                </div>
+                                <button class="btn btn-outline-danger btn-sm mt-2" @onclick="CancelSplit">
+                                    Cancel
+                                </button>
+                            </div>
+                        }
+                        else if (_splitResult != null)
+                        {
+                            <div class="alert @(_splitResult.Success ? "alert-success" : "alert-danger") py-2">
+                                @if (_splitResult.Success)
+                                {
+                                    @if (!string.IsNullOrEmpty(_splitResult.Warning))
+                                    {
+                                        <span>@_splitResult.Warning</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Split complete! Created @_splitResult.CreatedFiles.Count files. Metadata verified, original removed.</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span>Error: @_splitResult.Error</span>
+                                }
+                            </div>
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="ClearSplitResult">
+                                Dismiss
+                            </button>
+                        }
+                        else if (canSplitByChapters)
+                        {
+                            <button class="btn btn-success" @onclick="SplitByChapters" disabled="@(!_splitterAvailable)">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" class="me-1">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                </svg>
+                                Split into @_chapterInfo.Chapters.Count tracks
+                            </button>
+                            @if (!_splitterAvailable)
+                            {
+                                <p class="text-warning small mt-1 mb-0">ffmpeg not installed. Run: brew install ffmpeg</p>
+                            }
+                        }
+                        else if (canSplitByTime)
+                        {
+                            <button class="btn btn-info text-white" @onclick="() => _showTimeSplitDialog = true" disabled="@(!_splitterAvailable)">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" class="me-1">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                Split by time…
+                            </button>
+                            <p class="text-muted small mt-1 mb-0">No chapters found — splits at silence near each interval.</p>
+                            @if (!_splitterAvailable)
+                            {
+                                <p class="text-warning small mt-1 mb-0">ffmpeg not installed. Run: brew install ffmpeg</p>
+                            }
+                        }
+                        else if (tooShort)
+                        {
+                            <p class="text-muted small mb-0">Too short to split (must be at least 30 minutes for time-based split).</p>
+                        }
+                    </div>
+                }
+            }
+            @if (!string.IsNullOrEmpty(_selectedBookImage))
+            {
+                <img src="@_selectedBookImage" alt="@_selectedBook.Title" class="detail-cover" />
+            }
+            else if (!string.IsNullOrEmpty(_selectedBook.Thumb))
+            {
+                <div class="detail-cover-placeholder">
+                    <div class="spinner-border spinner-border-sm"></div>
+                </div>
+            }
+            <div class="detail-info">
+                <p><strong>Author:</strong> @(_selectedBook.ParentTitle ?? "Unknown")</p>
+                <p><strong>Year:</strong> @(_selectedBook.Year?.ToString() ?? "N/A")</p>
+                <p><strong>Duration:</strong> @((_selectedTrack?.Duration ?? _selectedBook?.Duration) is int dur ? FormatDuration(dur) : "N/A")</p>
+                <p><strong>Studio:</strong> @(_selectedBook.Studio ?? "N/A")</p>
+                @if (_selectedBook.Genre?.Length > 0)
+                {
+                    <p><strong>Genres:</strong> @string.Join(", ", _selectedBook.Genre.Select(g => g.tag))</p>
+                }
+                @if (!string.IsNullOrEmpty(_selectedBook.Summary))
+                {
+                    <p class="mt-3"><strong>Summary:</strong></p>
+                    <p class="text-muted small">@_selectedBook.Summary</p>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* Time-based Split Dialog *@
+<ModalDialog IsVisible="_showTimeSplitDialog" Title="Split by time" HeaderClass="bg-info text-white" OnClose="() => _showTimeSplitDialog = false">
+    <Body>
+        @if (_chapterInfo != null && _selectedBook != null)
+        {
+            var duration = TimeSpan.FromSeconds(_chapterInfo.DurationSeconds);
+            var segments = (int)Math.Ceiling(_chapterInfo.DurationSeconds / (_timeSplitInterval * 60.0));
+            <p>Split <strong>@_selectedBook.Title</strong> into segments at the chosen interval, snapping each cut to the nearest silence point.</p>
+            <div class="mb-3">
+                <label class="form-label">Split interval</label>
+                <select class="form-select" @bind="_timeSplitInterval">
+                    <option value="5">5 minutes</option>
+                    <option value="10">10 minutes</option>
+                    <option value="15">15 minutes</option>
+                    <option value="20">20 minutes</option>
+                    <option value="30">30 minutes</option>
+                    <option value="45">45 minutes</option>
+                    <option value="60">60 minutes</option>
+                </select>
+            </div>
+            <div class="text-muted small">
+                Duration: @duration.ToString(@"h\:mm\:ss") — will create approximately <strong>@segments</strong> segments.
+            </div>
+        }
+    </Body>
+    <Footer>
+        <button type="button" class="btn btn-secondary" @onclick="() => _showTimeSplitDialog = false">Cancel</button>
+        <button type="button" class="btn btn-info text-white" @onclick="SplitByTime">Split</button>
+    </Footer>
+</ModalDialog>
+
+<style>
+    .book-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .book-list.locked .book-item:not(.selected) {
+        opacity: 0.4;
+        cursor: not-allowed;
+        pointer-events: none;
+    }
+
+    .book-item {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.75rem;
+        background: var(--surface);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .book-item:hover {
+        background: var(--surface-light);
+        border-color: var(--plex-orange);
+    }
+
+    .book-item.selected {
+        background: rgba(229, 160, 13, 0.1);
+        border-color: var(--plex-orange);
+    }
+
+    .book-cover {
+        width: 60px;
+        height: 60px;
+        flex-shrink: 0;
+        border-radius: 4px;
+        overflow: hidden;
+        background: var(--surface-light);
+    }
+
+    .book-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .book-cover .no-cover {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-muted);
+    }
+
+    .book-info {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .book-title {
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .book-author {
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+    }
+
+    .book-year, .book-duration {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+    }
+
+    .book-actions {
+        flex-shrink: 0;
+    }
+
+    .detail-panel {
+        position: fixed;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: 600px;
+        background: var(--surface);
+        border-left: 1px solid var(--border-color);
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        box-shadow: -4px 0 20px rgba(0,0,0,0.3);
+    }
+
+    @@media (max-width: 991.98px) {
+        .detail-panel { width: 100%; left: 0; }
+    }
+
+    .detail-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1rem;
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .detail-header h5 {
+        margin: 0;
+        color: var(--plex-orange);
+    }
+
+    .btn-close {
+        filter: invert(1);
+    }
+
+    .detail-content {
+        flex: 1;
+        overflow-y: auto;
+        padding: 1rem;
+    }
+
+    .detail-cover {
+        width: 100%;
+        max-width: 200px;
+        border-radius: 8px;
+        margin-bottom: 1rem;
+    }
+
+    .detail-cover-placeholder {
+        width: 200px;
+        height: 200px;
+        background: var(--surface-light);
+        border-radius: 8px;
+        margin-bottom: 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .detail-info p {
+        margin-bottom: 0.5rem;
+    }
+
+    .no-cover.loading {
+        background: var(--surface-light);
+    }
+
+    .file-info-box {
+        background: var(--surface-light);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 0.75rem;
+        margin-bottom: 1rem;
+    }
+
+    .file-badges {
+        display: flex;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+
+    .file-path {
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+        word-break: break-all;
+        font-family: monospace;
+    }
+
+    .split-section {
+        background: var(--surface-light);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 1rem;
+    }
+
+    .split-progress {
+        padding: 0.5rem 0;
+    }
+
+    .progress {
+        height: 8px;
+        background: var(--surface);
+        border-radius: 4px;
+    }
+
+    .progress-bar {
+        transition: width 0.3s ease;
+    }
+</style>
+
+@code {
+    private List<PlexMetadata> _allBooks = new();
+    private List<PlexMetadata> _singleTrackBooks = new();
+    private Dictionary<string, int> _trackCounts = new();
+    private Dictionary<string, string> _imageCache = new();
+    private int _totalBooks;
+    private bool _isLoading;
+    private string _filterText = "";
+    private PlexMetadata? _selectedBook;
+    private PlexMetadata? _selectedTrack;
+    private string? _selectedBookImage;
+
+    // Chapter/split related
+    private M4bChapterInfo? _chapterInfo;
+    private bool _isLoadingChapters;
+    /// <summary>Whether a splitter answers: ffmpeg on this computer. Probed once at start.</summary>
+    private bool _splitterAvailable;
+
+    private bool _isSplitting;
+    private BookSplitProgress? _splitProgress;
+    private BookSplitResult? _splitResult;
+    private CancellationTokenSource? _splitCts;
+
+    // Time-based split dialog
+    private bool _showTimeSplitDialog;
+    private int _timeSplitInterval = 15;
+
+    private IEnumerable<PlexMetadata> FilteredBooks => string.IsNullOrWhiteSpace(_filterText)
+        ? _singleTrackBooks
+        : _singleTrackBooks.Where(b =>
+            (b.Title?.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (b.ParentTitle?.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ?? false));
+
+    protected override async Task OnInitializedAsync()
+    {
+        AppState.OnStateChanged += OnAppStateChanged;
+        _loadedLibraryKey = AppState.SelectedLibrary?.Key;
+        _splitterAvailable = await BookOps.IsSplitterAvailableAsync();
+        await LoadBooksAsync();
+    }
+
+    private string? _loadedLibraryKey;
+
+    // The library is chosen once, app-wide; when it changes while this page is open, the list is
+    // for the wrong library and reloads.
+    private void OnAppStateChanged()
+    {
+        var key = AppState.SelectedLibrary?.Key;
+        if (key == _loadedLibraryKey || _isSplitting) return;
+        _loadedLibraryKey = key;
+        InvokeAsync(async () => { _selectedBook = null; _chapterInfo = null; _splitResult = null; await LoadBooksAsync(); StateHasChanged(); });
+    }
+
+    public void Dispose()
+    {
+        AppState.OnStateChanged -= OnAppStateChanged;
+    }
+
+    private async Task LoadBooksAsync()
+    {
+        if (AppState.SelectedLibrary == null || string.IsNullOrEmpty(AppState.SelectedLibrary.Key))
+            return;
+
+        _isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            // Fetch books and track counts in parallel
+            var booksTask = PlexService.GetBooksAsync(AppState.SelectedLibrary.Key);
+            var trackCountsTask = PlexService.GetBookTrackCountsAsync(AppState.SelectedLibrary.Key);
+
+            await Task.WhenAll(booksTask, trackCountsTask);
+
+            _allBooks = booksTask.Result;
+            _trackCounts = trackCountsTask.Result;
+            _totalBooks = _allBooks.Count;
+
+            // Filter books with track count == 1 (single track)
+            _singleTrackBooks = _allBooks
+                .Where(b => GetTrackCount(b) == 1)
+                .OrderBy(b => b.Title)
+                .ToList();
+
+            Console.WriteLine($"[SingleTrackBooks] Found {_singleTrackBooks.Count} single track books out of {_totalBooks} total");
+
+            // Start loading images in background
+            _ = LoadImagesAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[SingleTrackBooks] Error loading books: {ex.Message}");
+        }
+
+        _isLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadImagesAsync()
+    {
+        // Load images in batches to avoid overwhelming the server
+        const int batchSize = 5;
+        var booksWithThumbs = _singleTrackBooks
+            .Where(b => !string.IsNullOrEmpty(b.Thumb) && !string.IsNullOrEmpty(b.RatingKey))
+            .ToList();
+
+        for (int i = 0; i < booksWithThumbs.Count; i += batchSize)
+        {
+            var batch = booksWithThumbs.Skip(i).Take(batchSize);
+            var tasks = batch.Select(async book =>
+            {
+                try
+                {
+                    var image = await PlexService.GetImageAsBase64Async(book.Thumb!, 60, 60);
+                    if (!string.IsNullOrEmpty(image))
+                    {
+                        _imageCache[book.RatingKey!] = image;
+                    }
+                }
+                catch { /* Ignore individual image failures */ }
+            });
+
+            await Task.WhenAll(tasks);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private int GetTrackCount(PlexMetadata book)
+    {
+        // Look up track count from our pre-fetched dictionary
+        if (!string.IsNullOrEmpty(book.RatingKey) && _trackCounts.TryGetValue(book.RatingKey, out var count))
+        {
+            return count;
+        }
+        return 0;
+    }
+
+    private async Task SelectBook(PlexMetadata book)
+    {
+        // Don't change selection while a split is being prepared or running — protects against
+        // accidental double-clicks switching to another book mid-flow, which could result in
+        // splitting the wrong file.
+        if (_showTimeSplitDialog || _isSplitting)
+            return;
+
+        if (_selectedBook?.RatingKey == book.RatingKey)
+        {
+            _selectedBook = null;
+            _selectedTrack = null;
+            _selectedBookImage = null;
+            _chapterInfo = null;
+            _splitResult = null;
+        }
+        else
+        {
+            _selectedBook = book;
+            _selectedTrack = null;
+            _selectedBookImage = null;
+            _chapterInfo = null;
+            _splitResult = null;
+            _isLoadingChapters = true;
+            StateHasChanged();
+
+            // Load image and track info in parallel
+            var imageTask = !string.IsNullOrEmpty(book.Thumb)
+                ? PlexService.GetImageAsBase64Async(book.Thumb, 300, 300)
+                : Task.FromResult<string?>(null);
+
+            var tracksTask = PlexService.GetBookTracksAsync(book.RatingKey!);
+
+            await Task.WhenAll(imageTask, tracksTask);
+
+            _selectedBookImage = imageTask.Result;
+            _selectedTrack = tracksTask.Result.FirstOrDefault();
+            StateHasChanged();
+
+            // Load chapter info from the local file
+            await LoadChapterInfoAsync();
+        }
+    }
+
+    private async Task LoadChapterInfoAsync()
+    {
+        var filePath = GetLocalFilePath();
+        if (string.IsNullOrEmpty(filePath))
+        {
+            _isLoadingChapters = false;
+            StateHasChanged();
+            return;
+        }
+
+        try
+        {
+            _chapterInfo = await Analysis.GetChapterInfoAsync(filePath);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[SingleTrackBooks] Error loading chapter info: {ex.Message}");
+        }
+
+        _isLoadingChapters = false;
+        StateHasChanged();
+    }
+
+    private string? GetLocalFilePath()
+    {
+        // Get the Plex server path from track
+        var plexPath = GetFilePath();
+        if (string.IsNullOrEmpty(plexPath))
+            return null;
+
+        // Get library mapping to translate Plex path to local path
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (string.IsNullOrEmpty(libraryKey))
+            return null;
+
+        var settings = SettingsService.Settings;
+        if (!settings.LibraryMappings.TryGetValue(libraryKey, out var mapping))
+            return null;
+
+        // Replace Plex server path with local path
+        // e.g., /data/audiobooks/English/... -> /Volumes/audiobooks/English/...
+        if (!string.IsNullOrEmpty(mapping.PlexServerPath) && plexPath.StartsWith(mapping.PlexServerPath))
+        {
+            var relativePath = plexPath.Substring(mapping.PlexServerPath.Length);
+            var localPath = mapping.LocalFolderPath + relativePath;
+            return localPath;
+        }
+
+        return null;
+    }
+
+    private async Task SplitByChapters()
+    {
+        if (_chapterInfo == null || _chapterInfo.Chapters.Count == 0 || _selectedBook == null)
+            return;
+
+        // The split re-encodes the whole book, replaces its files and makes Plex rescan - not a
+        // click to take by accident, so it asks first. The time split has always had its dialog.
+        var page = Application.Current?.Windows[0]?.Page;
+        if (page != null)
+        {
+            var ok = await page.DisplayAlert(
+                $"Split into {_chapterInfo.Chapters.Count} tracks?",
+                $"\"{_selectedBook.Title}\" will be split into {_chapterInfo.Chapters.Count} MP3 files on {BookOps.DisplayName}. "
+                + "The original is kept as .org until Plex has rescanned and every metadata field is verified, then removed.",
+                "Split", "Cancel");
+            if (!ok) return;
+        }
+
+        await RunSplitAsync(SplitMode.Chapters, _timeSplitInterval);
+    }
+
+    private Task SplitByTime()
+    {
+        _showTimeSplitDialog = false;
+
+        if (_chapterInfo == null || _chapterInfo.DurationSeconds < 1800)
+            return Task.CompletedTask;
+
+        return RunSplitAsync(SplitMode.Time, _timeSplitInterval);
+    }
+
+    private async Task RunSplitAsync(SplitMode splitMode, int intervalMinutes)
+    {
+        if (_chapterInfo == null || _selectedBook == null)
+            return;
+
+        var localFilePath = GetLocalFilePath();
+        if (string.IsNullOrEmpty(localFilePath))
+        {
+            _splitResult = new BookSplitResult { Success = false, Error = "Could not determine local file path" };
+            StateHasChanged();
+            return;
+        }
+
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (string.IsNullOrEmpty(libraryKey))
+        {
+            _splitResult = new BookSplitResult { Success = false, Error = "No library selected" };
+            StateHasChanged();
+            return;
+        }
+
+        _isSplitting = true;
+        _splitResult = null;
+        _splitCts = new CancellationTokenSource();
+        StateHasChanged();
+
+        var progress = new Progress<BookSplitProgress>(p =>
+        {
+            _splitProgress = p;
+            InvokeAsync(StateHasChanged);
+        });
+
+        try
+        {
+            _splitResult = await BookSplitService.SplitBookAsync(
+                libraryKey,
+                _selectedBook,
+                _chapterInfo,
+                localFilePath,
+                progress,
+                _splitCts.Token,
+                splitMode,
+                intervalMinutes);
+        }
+        catch (Exception ex)
+        {
+            _splitResult = new BookSplitResult { Success = false, Error = ex.Message };
+        }
+
+        _isSplitting = false;
+        _splitCts = null;
+
+        // The book is no longer single-track, so it leaves this list. The result panel stays up
+        // until the user closes it; the selection is cleared then.
+        if (_splitResult?.Success == true && _selectedBook != null)
+        {
+            _singleTrackBooks.Remove(_selectedBook);
+            _allBooks.Remove(_selectedBook);
+        }
+
+        StateHasChanged();
+    }
+
+    private void CancelSplit()
+    {
+        _splitCts?.Cancel();
+    }
+
+    private void ClearSplitResult()
+    {
+        var succeeded = _splitResult?.Success == true;
+        _splitResult = null;
+        if (succeeded)
+        {
+            _selectedBook = null;
+            _selectedTrack = null;
+            _chapterInfo = null;
+            _selectedBookImage = null;
+        }
+        StateHasChanged();
+    }
+
+    private string FormatDuration(int milliseconds)
+    {
+        var ts = TimeSpan.FromMilliseconds(milliseconds);
+        if (ts.TotalHours >= 1)
+            return $"{(int)ts.TotalHours}h {ts.Minutes}m";
+        return $"{ts.Minutes}m {ts.Seconds}s";
+    }
+
+    private static string FormatFileSize(long bytes) => FormatHelper.FileSize(bytes);
+
+    private string? GetFilePath()
+    {
+        return _selectedTrack?.Media?.FirstOrDefault()?.Part?.FirstOrDefault()?.File;
+    }
+
+    private long? GetFileSize()
+    {
+        return _selectedTrack?.Media?.FirstOrDefault()?.Part?.FirstOrDefault()?.Size;
+    }
+
+    private string? GetFileType()
+    {
+        return _selectedTrack?.Media?.FirstOrDefault()?.Container?.ToUpperInvariant();
+    }
+
+    private string FormatTimeSpan(TimeSpan ts)
+    {
+        if (ts.TotalHours >= 1)
+            return $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}";
+        return $"{ts.Minutes}:{ts.Seconds:D2}";
+    }
+}

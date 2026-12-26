@@ -1,0 +1,44 @@
+# PlxBook Companion
+
+A desktop app that prepares audiobooks for your own Plex library and keeps their metadata tidy.
+It works with any Plex server and goes well with [PLX Book](https://fabriken.se/plxbook), an
+audiobook player for Plex.
+
+macOS (Apple silicon) works today. Windows is planned.
+
+## What it does
+
+| Page | What it is for |
+| --- | --- |
+| Prepare Book | Search Audible or Storytel, tag and rename the files, choose a cover, split or convert audio |
+| Move Book | Move prepared books into a Plex library, scan it and fill in the metadata |
+| Update Metadata | Update books that are already in Plex |
+| Authors | Find portraits and biographies for authors |
+| Single Track | Find books that are one long file and split them |
+| Prepare Zip | Unpack a zip file into `_zips` in the download folder |
+
+## Before you start
+
+- A Plex server with a music library for your audiobooks, and the library's folders reachable from
+  this computer (a local disk or a mounted network share).
+- [ffmpeg](https://ffmpeg.org), if you want to split or convert books: `brew install ffmpeg`.
+
+Sign in to Plex, choose your library, then open **Settings** and choose your folders. Point each Plex
+library at its folder on this computer.
+
+The app changes files and Plex metadata. Keep a backup of books you cannot replace.
+
+## Build it yourself
+
+You need the .NET 11 SDK with the MAUI workload (`dotnet workload install maui`) and Xcode.
+
+    dotnet publish src/PlxBookCompanion/PlxBookCompanion.csproj -c Release \
+      -f net11.0-maccatalyst -r maccatalyst-arm64
+
+The app is then in `src/PlxBookCompanion/bin/Release/net11.0-maccatalyst/maccatalyst-arm64/`.
+
+Run the tests with `dotnet test tests/PlxBookCompanion.Tests`.
+
+## License
+
+[MIT](LICENSE). Not affiliated with Plex, Audible or Storytel.

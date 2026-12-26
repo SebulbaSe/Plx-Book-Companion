@@ -1,0 +1,880 @@
+@page "/settings"
+@layout AppShellLayout
+@inject BookMarketService Market
+@inject AppStateService AppState
+@inject SettingsService SettingsService
+@inject FolderPickerService FolderPicker
+@inject SettingsBackupService Backup
+@implements IDisposable
+
+<style>
+    .settings-container {
+        padding: 1.5rem;
+        max-width: 900px;
+        margin: 0 auto;
+        height: 100%;
+        overflow-y: auto;
+    }
+
+    .settings-section {
+        background: var(--surface, #1a1d29);
+        border-radius: 12px;
+        border: 1px solid var(--border-color, #2d3a4f);
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .settings-section h5 {
+        color: var(--text-primary, #e5e5e5);
+        margin-bottom: 1rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 1px solid var(--border-color, #2d3a4f);
+    }
+
+    .setting-row {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1rem;
+    }
+
+    .setting-row:last-child {
+        margin-bottom: 0;
+    }
+
+
+    .setting-label {
+        flex: 0 0 180px;
+        color: var(--text-secondary, #a0a0a0);
+        font-size: 0.9rem;
+    }
+
+    .setting-input {
+        flex: 1;
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    .setting-input input {
+        flex: 1;
+        min-width: 0;
+        background: var(--surface-light, #242836);
+        border: 1px solid var(--border-color, #2d3a4f);
+        border-radius: 6px;
+        padding: 0.5rem 0.75rem;
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    .setting-input input:focus {
+        outline: none;
+        border-color: var(--primary, #e5a00d);
+    }
+
+    .setting-input input:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    /* Toggle switch. A checkbox underneath, so it keeps keyboard focus and the label's click target. */
+    .setting-switch {
+        position: relative;
+        display: inline-block;
+        width: 46px;
+        height: 24px;
+        flex: 0 0 auto;
+    }
+
+    .setting-switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+
+    .setting-switch .slider {
+        position: absolute;
+        inset: 0;
+        cursor: pointer;
+        background: var(--surface-light, #242836);
+        border: 1px solid var(--border-color, #2d3a4f);
+        border-radius: 24px;
+        transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .setting-switch .slider::before {
+        content: "";
+        position: absolute;
+        height: 18px;
+        width: 18px;
+        left: 2px;
+        top: 2px;
+        border-radius: 50%;
+        background: var(--text-secondary, #a0a0a0);
+        transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .setting-switch input:checked + .slider {
+        background: var(--primary, #e5a00d);
+        border-color: var(--primary, #e5a00d);
+    }
+
+    .setting-switch input:checked + .slider::before {
+        transform: translateX(22px);
+        /* Dark knob on the orange track: the established contrast pairing in this app. */
+        background: #1a1d29;
+    }
+
+    .setting-switch input:focus-visible + .slider {
+        outline: 2px solid var(--primary, #e5a00d);
+        outline-offset: 2px;
+    }
+
+    .setting-hint {
+        color: var(--text-secondary, #a0a0a0);
+        font-size: 0.85rem;
+        line-height: 1.4;
+    }
+
+    .setting-status {
+        font-size: 0.85rem;
+        margin-left: 0.75rem;
+    }
+
+    .setting-status.ok { color: #4caf50; }
+    .setting-status.bad { color: #f28b82; }
+
+    .btn-browse {
+        background: var(--surface-light, #242836);
+        border: 1px solid var(--border-color, #2d3a4f);
+        color: var(--text-primary, #e5e5e5);
+        padding: 0.5rem 1rem;
+        border-radius: 6px;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+
+    .btn-browse:hover {
+        border-color: var(--primary, #e5a00d);
+        color: var(--primary, #e5a00d);
+    }
+
+    .btn-browse:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+        border-color: var(--border-color, #2d3a4f);
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    /* Browse above Hide, both as wide as the wider one. */
+    .library-mapping-buttons {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+
+    .library-mapping-buttons .btn-browse {
+        background: var(--surface, #1a1d29);
+        padding: 0.4rem 1rem;
+    }
+
+    .library-mapping-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .library-mapping-item {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.75rem;
+        background: var(--surface-light, #242836);
+        border-radius: 8px;
+        border: 1px solid var(--border-color, #2d3a4f);
+    }
+
+    .library-mapping-item .plex-library {
+        flex: 0 0 200px;
+        color: var(--text-primary, #e5e5e5);
+        font-weight: 500;
+    }
+
+    .library-mapping-item .arrow {
+        color: var(--text-muted, #6c757d);
+    }
+
+    .library-mapping-item .local-folder {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+    }
+
+    .library-mapping-item .local-folder input {
+        flex: 1;
+        min-width: 0;
+        background: var(--surface, #1a1d29);
+        border: 1px solid var(--border-color, #2d3a4f);
+        border-radius: 6px;
+        padding: 0.4rem 0.6rem;
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    .library-mapping-item .local-folder input:focus {
+        outline: none;
+        border-color: var(--primary, #e5a00d);
+    }
+
+    .library-mapping-item.hidden-library {
+        opacity: 0.5;
+    }
+
+    .library-mapping-item .btn-hide {
+        background: transparent;
+        border: 1px solid var(--border-color, #2d3a4f);
+        color: var(--text-secondary, #a0a0a0);
+        padding: 0.4rem 1rem;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+
+    .library-mapping-item .btn-hide:hover {
+        border-color: var(--text-secondary, #a0a0a0);
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    .library-mapping-item .btn-hide.is-hidden {
+        background: rgba(220, 53, 69, 0.15);
+        border-color: rgba(220, 53, 69, 0.3);
+        color: #dc3545;
+    }
+
+    .new-library-badge {
+        background: rgba(255, 193, 7, 0.2);
+        color: #ffc107;
+        padding: 0.2rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        margin-left: 0.5rem;
+    }
+
+    .settings-backup {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1rem;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border-color, #2d3a4f);
+        margin-top: 1.5rem;
+    }
+    .settings-backup .setting-hint { flex: 1 1 14rem; }
+    .settings-backup-buttons { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+
+    .settings-actions {
+        display: flex;
+        gap: 1rem;
+        justify-content: flex-end;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border-color, #2d3a4f);
+        margin-top: 1rem;
+    }
+
+    .btn-save {
+        background: linear-gradient(135deg, var(--primary, #e5a00d) 0%, #cc8800 100%);
+        border: none;
+        color: white;
+        padding: 0.6rem 1.5rem;
+        border-radius: 6px;
+        font-weight: 500;
+        cursor: pointer;
+    }
+
+    .btn-save:hover {
+        background: linear-gradient(135deg, #f5b000 0%, var(--primary, #e5a00d) 100%);
+    }
+
+    .btn-save:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .btn-cancel {
+        background: transparent;
+        border: 1px solid var(--border-color, #2d3a4f);
+        color: var(--text-secondary, #a0a0a0);
+        padding: 0.6rem 1.5rem;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+
+    .btn-cancel:hover {
+        border-color: var(--text-secondary, #a0a0a0);
+        color: var(--text-primary, #e5e5e5);
+    }
+
+    .alert {
+        padding: 0.75rem 1rem;
+        border-radius: 6px;
+        margin-bottom: 1rem;
+    }
+
+    .alert-success {
+        background: rgba(40, 167, 69, 0.15);
+        border: 1px solid rgba(40, 167, 69, 0.3);
+        color: #28a745;
+    }
+
+    .alert-danger {
+        background: rgba(220, 53, 69, 0.15);
+        border: 1px solid rgba(220, 53, 69, 0.3);
+        color: #dc3545;
+    }
+
+    .alert-warning {
+        background: rgba(255, 193, 7, 0.15);
+        border: 1px solid rgba(255, 193, 7, 0.3);
+        color: #ffc107;
+    }
+
+    .text-muted {
+        color: var(--text-muted, #6c757d);
+        font-size: 0.85rem;
+    }
+    /* Phones: the label sits above its control instead of beside it. */
+    @@media (max-width: 640px) {
+        .settings-container { padding: 1rem; }
+        .settings-section { padding: 1rem; }
+        .setting-row { flex-wrap: wrap; gap: 0.35rem 1rem; }
+        .setting-label { flex: 1 1 100%; }
+        .setting-input { flex: 1 1 100%; min-width: 0; }
+        .library-mapping-item { flex-wrap: wrap; gap: 0.5rem 1rem; }
+        .library-mapping-item .plex-library { flex: 1 1 100%; }
+        .library-mapping-item .arrow { display: none; }
+    }
+</style>
+
+<div class="settings-container">
+    <h3 class="page-title" style="color: var(--text-primary, #e5e5e5); margin-bottom: 1.5rem;">Settings</h3>
+
+    @if (!string.IsNullOrEmpty(_statusMessage))
+    {
+        <div class="alert @(_statusSuccess ? "alert-success" : "alert-danger")">
+            @_statusMessage
+        </div>
+    }
+
+    @if (!SettingsService.IsConfigured)
+    {
+        <div class="alert alert-warning">
+            <strong>Folders needed.</strong> Configure the folder paths below, then save.
+        </div>
+    }
+    @if (_newLibraries.Count > 0)
+    {
+        <div class="alert alert-warning">
+            <strong>New libraries detected!</strong> Configure folder mappings for: @string.Join(", ", _newLibraries.Select(l => l.Title))
+        </div>
+    }
+
+    <!-- Folder Paths Section -->
+    <div class="settings-section">
+        <h5>Folder Paths</h5>
+
+        <div class="setting-row">
+            <div class="setting-label">
+                Download Folder
+                <SettingInfo Title="Download Folder">
+                    <p>Where new audiobooks arrive, before anything is done to them. Prepare Book opens here, and Prepare Zip unpacks into a folder named _zips in it.</p>
+                    <p>Pick the folder that holds one subfolder per book. Once a book is prepared it leaves this folder.</p>
+                </SettingInfo>
+            </div>
+            <div class="setting-input">
+                <input type="text" @bind="_downloadFolder" placeholder="/path/to/downloads" />
+                <button class="btn-browse" @onclick="() => BrowseFolder(f => _downloadFolder = f)">Browse...</button>
+            </div>
+        </div>
+        <p class="text-muted" style="margin-left: 196px; margin-top: -0.5rem;">Where downloaded audiobook files are stored temporarily</p>
+
+        <div class="setting-row">
+            <div class="setting-label">
+                Ready Folder
+                <SettingInfo Title="Ready Folder">
+                    <p>The waiting room between Prepare Book and Move Book. When a book is tagged and renamed it is put here, and Move Book lists what is waiting.</p>
+                    <p>Choose a folder outside your Plex libraries, so that Plex does not pick up a book before it is finished.</p>
+                </SettingInfo>
+            </div>
+            <div class="setting-input">
+                <input type="text" @bind="_readyFolder" placeholder="/path/to/ready" />
+                <button class="btn-browse" @onclick="() => BrowseFolder(f => _readyFolder = f)">Browse...</button>
+            </div>
+        </div>
+        <p class="text-muted" style="margin-left: 196px; margin-top: -0.5rem;">Where prepared audiobooks are placed before moving to library</p>
+
+        <div class="setting-row">
+            <div class="setting-label">
+                NFO Folder
+                <SettingInfo Title="NFO Folder">
+                    <p>For every prepared book the app saves a small web page with everything you filled in: description, narrator, publisher, series and genres.</p>
+                    <p>Audio files cannot hold all of that, so Move Book and Update Metadata read it from here when they fill in Plex. Keep the folder: it is also your record if Plex ever loses the metadata.</p>
+                </SettingInfo>
+            </div>
+            <div class="setting-input">
+                <input type="text" @bind="_nfoFolder" placeholder="/path/to/nfo" />
+                <button class="btn-browse" @onclick="() => BrowseFolder(f => _nfoFolder = f)">Browse...</button>
+            </div>
+        </div>
+        <p class="text-muted" style="margin-left: 196px; margin-top: -0.5rem;">Where NFO metadata files are stored</p>
+
+        <div class="setting-row">
+            <div class="setting-label">
+                App Data Folder
+                <SettingInfo Title="App Data Folder">
+                    <p>The app's own files: which books you have marked as completed and moves that still wait for Plex.</p>
+                    <p>If you use the app on more than one computer, choose a shared folder and they will all see the same list.</p>
+                </SettingInfo>
+            </div>
+            <div class="setting-input">
+                <input type="text" @bind="_appDataFolder" placeholder="/path/to/appdata" />
+                <button class="btn-browse" @onclick="() => BrowseFolder(f => _appDataFolder = f)">Browse...</button>
+            </div>
+        </div>
+        <p class="text-muted" style="margin-left: 196px; margin-top: -0.5rem;">Where application data (completed books, etc.) is stored</p>
+    </div>
+
+    <!-- Country Section -->
+    <div class="settings-section">
+        <h5>Book Sources</h5>
+        <div class="setting-row">
+            <div class="setting-label">
+                Country
+                <SettingInfo Title="Country">
+                    <p>Decides which Audible store and which Storytel country are searched, and so the language of titles, narrators, descriptions and genres. Author biographies come from that language's Wikipedia, and from the English one.</p>
+                    <p><b>Automatic</b> follows the language of the Plex library you have selected, so a Swedish and an English library each get the right source. If it picks the wrong country, check the library's language in Plex, or choose a country here for all libraries.</p>
+                    <p>Audible has no store of its own in some countries; audible.com is used there, and the search starts with Storytel instead. You can switch source on the page, and the choice is remembered for each country. Storytel is not sold everywhere either; its English catalogue is searched instead.</p>
+                </SettingInfo>
+            </div>
+            <div class="setting-input">
+                <select class="form-select form-select-sm" @bind="_bookCountry" aria-label="Country">
+                    <option value="">Automatic (@Market.Automatic.Name)</option>
+                    @foreach (var market in BookMarkets.All)
+                    {
+                        <option value="@market.Code">@market.Name</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <p class="text-muted" style="margin-left: 196px; margin-top: -0.5rem;">@CountryDescription</p>
+    </div>
+
+    <!-- Library Mappings Section -->
+    <div class="settings-section">
+        <h5>
+            Plex Library Folder Mappings
+            <SettingInfo Title="Plex Library Folder Mappings">
+                <p>Plex and this computer often see the same folder under different paths. Point each Plex library at its folder as you find it here, for example <code>/Volumes/audiobooks/English</code>.</p>
+                <p>Move Book puts finished books in that folder, and the app uses it to find the files of books that are already in Plex.</p>
+                <p><b>Hide</b> a library that does not hold audiobooks, such as your music.</p>
+            </SettingInfo>
+        </h5>
+        <p class="text-muted" style="margin-bottom: 1rem;">
+            Map each Plex library to a local folder path (full path)
+        </p>
+
+        @if (_plexLibraries == null)
+        {
+            <div class="text-center p-3">
+                <div class="spinner-border spinner-border-sm"></div>
+                <span class="ms-2">Loading libraries from Plex...</span>
+            </div>
+        }
+        else if (_plexLibraries.Count == 0)
+        {
+            <div class="text-muted text-center p-3">
+                No audiobook libraries found. Make sure you're connected to a Plex server.
+            </div>
+        }
+        else
+        {
+            <div class="library-mapping-list">
+                @foreach (var library in _plexLibraries.Where(l => l.Type == "artist"))
+                {
+                    var isNew = _newLibraries.Any(nl => nl.Key == library.Key);
+                    var currentMapping = _libraryMappings.GetValueOrDefault(library.Key ?? "") ?? "";
+                    var libraryKey = library.Key ?? "";
+                    var isHidden = _hiddenLibraries.Contains(libraryKey);
+                    <div class="library-mapping-item @(isHidden ? "hidden-library" : "")">
+                        <div class="plex-library">
+                            @library.Title
+                            @if (isNew)
+                            {
+                                <span class="new-library-badge">NEW</span>
+                            }
+                            <small class="text-muted d-block">Language in Plex: @BookMarkets.LanguageName(library.Language)</small>
+                        </div>
+                        <span class="arrow">→</span>
+                        <div class="local-folder">
+                            <input type="text"
+                                   value="@currentMapping"
+                                   @onchange="@(e => UpdateLibraryMapping(libraryKey, e.Value?.ToString() ?? ""))"
+                                   placeholder="/Volumes/audiobooks/English"
+                                   disabled="@isHidden" />
+                        </div>
+                        <div class="library-mapping-buttons">
+                            <button class="btn-browse" @onclick="@(() => BrowseLibraryFolder(libraryKey))" disabled="@isHidden" aria-label="@($"Browse for the folder of {library.Title}")">Browse...</button>
+                            <button class="btn-hide @(isHidden ? "is-hidden" : "")" @onclick="@(() => ToggleLibraryHidden(libraryKey))">
+                                @(isHidden ? "Hidden" : "Hide")
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    @* A backup is the only thing that survives the app being uninstalled: the settings live in a
+       file inside the app's own storage and go with it. *@
+    <div class="settings-backup">
+        <span class="setting-hint">Settings are stored inside the app and are lost if it is uninstalled. Keep a backup as a file, or paste them into a password manager.</span>
+        <div class="settings-backup-buttons">
+            <button class="btn-cancel" @onclick="ExportSettingsAsync" disabled="@_isBackupBusy">Export to file</button>
+            <button class="btn-cancel" @onclick="ImportSettingsAsync" disabled="@_isBackupBusy">Import from file</button>
+            <button class="btn-cancel" @onclick="CopySettingsAsync" disabled="@_isBackupBusy">Copy to clipboard</button>
+            <button class="btn-cancel" @onclick="PasteSettingsAsync" disabled="@_isBackupBusy">Paste from clipboard</button>
+        </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="settings-actions">
+        <button class="btn-cancel" @onclick="ResetToSaved">Reset</button>
+        <button class="btn-save" @onclick="SaveSettingsAsync" disabled="@_isSaving">
+            @if (_isSaving)
+            {
+                <span class="spinner-border spinner-border-sm me-2"></span>
+            }
+            Save Settings
+        </button>
+    </div>
+</div>
+
+@code {
+    // Folder paths
+    private string _downloadFolder = "";
+    private string _readyFolder = "";
+    private string _nfoFolder = "";
+    private string _appDataFolder = "";
+    private string _bookCountry = "";
+
+    private string CountryDescription
+    {
+        get
+        {
+            var market = BookMarkets.ByCode(_bookCountry) ?? Market.Automatic;
+            var audible = market.HasOwnAudible ? market.AudibleLabel : $"{market.AudibleLabel} (no store of its own in {market.Name})";
+            var storytel = market.HasStorytel ? market.StorytelLabel : $"{market.StorytelLabel}, not sold in {market.Name}";
+            return $"Searches {audible} and {storytel}";
+        }
+    }
+
+
+    // Library mappings (PlexLibraryKey -> LocalFolderPath)
+    private Dictionary<string, string> _libraryMappings = new();
+
+    // Hidden libraries
+    private HashSet<string> _hiddenLibraries = new();
+
+    // State
+    private List<Models.Directory>? _plexLibraries;
+    private List<Models.Directory> _newLibraries = new();
+    private bool _isSaving;
+    private string? _statusMessage;
+    private bool _statusSuccess;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A backup opened from outside the app lands in the service, not here, so the page has to be
+        // told to redraw or it keeps showing the settings that were just replaced.
+        Backup.Imported += OnBackupImported;
+
+        // Load current settings
+        LoadFromSettings();
+
+        // Load Plex libraries
+        if (AppState.IsAuthenticated && !string.IsNullOrEmpty(AppState.PlexService.ServerAddress))
+        {
+            _plexLibraries = await AppState.PlexService.GetLibrariesAsync();
+            DetectNewLibraries();
+        }
+    }
+
+    private void LoadFromSettings()
+    {
+        var settings = SettingsService.Settings;
+        _downloadFolder = settings.DownloadFolder;
+        _readyFolder = settings.ReadyFolder;
+        _nfoFolder = settings.NfoFolder;
+        _appDataFolder = settings.AppDataFolder;
+        _bookCountry = BookMarkets.ByCode(settings.BookCountry)?.Code ?? "";
+
+
+        // Load library mappings
+        _libraryMappings = settings.LibraryMappings
+            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value.LocalFolderPath);
+
+        // Load hidden libraries
+        _hiddenLibraries = new HashSet<string>(settings.HiddenLibraries);
+    }
+
+    private void DetectNewLibraries()
+    {
+        if (_plexLibraries == null) return;
+
+        _newLibraries = _plexLibraries
+            .Where(l => l.Type == "artist" && !string.IsNullOrEmpty(l.Key))
+            .Where(l => !SettingsService.HasLibraryMapping(l.Key!))
+            .Where(l => !_hiddenLibraries.Contains(l.Key!))
+            .ToList();
+    }
+
+    private void UpdateLibraryMapping(string libraryKey, string folderPath)
+    {
+        _libraryMappings[libraryKey] = folderPath;
+    }
+
+    private void ToggleLibraryHidden(string libraryKey)
+    {
+        if (_hiddenLibraries.Contains(libraryKey))
+        {
+            _hiddenLibraries.Remove(libraryKey);
+        }
+        else
+        {
+            _hiddenLibraries.Add(libraryKey);
+        }
+        DetectNewLibraries();
+        StateHasChanged();
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        _isSaving = true;
+        _statusMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var settings = SettingsService.Settings;
+
+            // Update folder paths
+            settings.DownloadFolder = _downloadFolder;
+            settings.ReadyFolder = _readyFolder;
+            settings.NfoFolder = _nfoFolder;
+            settings.AppDataFolder = _appDataFolder;
+            settings.BookCountry = _bookCountry;
+
+
+            // Update library mappings
+            if (_plexLibraries != null)
+            {
+                foreach (var library in _plexLibraries.Where(l => l.Type == "artist" && !string.IsNullOrEmpty(l.Key)))
+                {
+                    var folderPath = _libraryMappings.GetValueOrDefault(library.Key!) ?? "";
+                    if (!string.IsNullOrEmpty(folderPath))
+                    {
+                        // Get the Plex server's path from the library's Location
+                        var plexServerPath = library.Location?.FirstOrDefault()?.Path ?? "";
+
+                        settings.LibraryMappings[library.Key!] = new Models.LibraryMapping
+                        {
+                            PlexLibraryKey = library.Key!,
+                            PlexLibraryTitle = library.Title ?? "",
+                            LocalFolderPath = folderPath,
+                            PlexServerPath = plexServerPath
+                        };
+                    }
+                    else
+                    {
+                        // Remove mapping if folder path is empty
+                        settings.LibraryMappings.Remove(library.Key!);
+                    }
+                }
+            }
+
+            // Update hidden libraries
+            settings.HiddenLibraries = _hiddenLibraries.ToList();
+
+            if (!SettingsService.SaveSettings())
+            {
+                _statusSuccess = false;
+                _statusMessage = $"Settings could NOT be saved: {SettingsService.LastSaveError}";
+                return;
+            }
+
+            _statusSuccess = true;
+            _statusMessage = "Settings saved successfully!";
+
+            _newLibraries.Clear();
+
+            // Brief delay to show success message
+            await Task.Delay(100);
+        }
+        catch (Exception ex)
+        {
+            _statusSuccess = false;
+            _statusMessage = $"Error saving settings: {ex.Message}";
+        }
+
+        _isSaving = false;
+        StateHasChanged();
+    }
+
+    private bool _isBackupBusy;
+
+    /// <summary>
+    /// Writes every setting to a file the user keeps. What is on screen but not yet saved is not in
+    /// it, so the unsaved edits are stored first rather than silently left out of the backup.
+    /// </summary>
+    private async Task ExportSettingsAsync()
+    {
+        _isBackupBusy = true;
+        _statusMessage = null;
+        StateHasChanged();
+        try
+        {
+            await SaveSettingsAsync();
+            if (!SettingsService.LastSaveSucceeded) return;   // SaveSettingsAsync already said why
+
+            var (ok, message) = await Backup.ExportAsync();
+            _statusSuccess = ok;
+            _statusMessage = message;
+        }
+        finally
+        {
+            _isBackupBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Replaces every setting from a backup file and redraws the page from it.</summary>
+    private async Task ImportSettingsAsync()
+    {
+        _isBackupBusy = true;
+        _statusMessage = null;
+        StateHasChanged();
+        try
+        {
+            var (ok, message) = await Backup.ImportAsync();
+            if (string.IsNullOrEmpty(message)) return;   // cancelled
+
+            _statusSuccess = ok;
+            _statusMessage = message;
+            if (ok)
+            {
+                LoadFromSettings();
+                DetectNewLibraries();
+            }
+        }
+        finally
+        {
+            _isBackupBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Copies the settings as text, for pasting into a secure note.</summary>
+    private async Task CopySettingsAsync()
+    {
+        _isBackupBusy = true;
+        _statusMessage = null;
+        StateHasChanged();
+        try
+        {
+            await SaveSettingsAsync();
+            if (!SettingsService.LastSaveSucceeded) return;
+
+            var (ok, message) = await Backup.CopyToClipboardAsync();
+            _statusSuccess = ok;
+            _statusMessage = message;
+        }
+        finally
+        {
+            _isBackupBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task PasteSettingsAsync()
+    {
+        _isBackupBusy = true;
+        _statusMessage = null;
+        StateHasChanged();
+        try
+        {
+            var (ok, message) = await Backup.PasteFromClipboardAsync();
+            _statusSuccess = ok;
+            _statusMessage = message;
+            if (ok)
+            {
+                LoadFromSettings();
+                DetectNewLibraries();
+            }
+        }
+        finally
+        {
+            _isBackupBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnBackupImported()
+    {
+        InvokeAsync(() =>
+        {
+            LoadFromSettings();
+            DetectNewLibraries();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose() => Backup.Imported -= OnBackupImported;
+
+    private void ResetToSaved()
+    {
+        LoadFromSettings();
+        _statusMessage = null;
+        StateHasChanged();
+    }
+
+    private async Task BrowseLibraryFolder(string libraryKey)
+    {
+        try
+        {
+            var path = await FolderPicker.PickFolderAsync();
+            if (!string.IsNullOrEmpty(path))
+            {
+                UpdateLibraryMapping(libraryKey, path);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Settings] Library folder picker error: {ex.Message}");
+        }
+    }
+
+    private async Task BrowseFolder(Action<string> setFolder)
+    {
+        try
+        {
+            var path = await FolderPicker.PickFolderAsync();
+            if (!string.IsNullOrEmpty(path))
+            {
+                setFolder(path);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Settings] Folder picker error: {ex.Message}");
+        }
+    }
+}

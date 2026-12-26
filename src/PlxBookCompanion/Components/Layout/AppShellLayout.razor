@@ -1,0 +1,373 @@
+@inherits LayoutComponentBase
+@inject NavigationManager NavigationManager
+@inject AppStateService AppState
+@inject SettingsService SettingsService
+@inject FolderPickerService FolderPicker
+@implements IDisposable
+
+@*
+    The app frame. One navigation, two shapes: a sidebar that stays open from 992 px up, and an
+    offcanvas drawer behind a hamburger below that. The library picker lives at the bottom of the
+    sidebar and is the single global choice - every page follows AppState.SelectedLibrary.
+*@
+
+@if (_isInitializing)
+{
+    <div class="shell-fullscreen">
+        <div class="text-center">
+            <div class="spinner-border" style="color: var(--plex-orange);"></div>
+            <p class="mt-3" style="color: var(--text-muted);">Loading...</p>
+        </div>
+    </div>
+}
+else if (!AppState.IsAuthenticated)
+{
+    <div class="shell-fullscreen"><PlexLogin /></div>
+}
+else if (AppState.SelectedLibrary == null)
+{
+    <div class="shell-fullscreen"><ServerSelector /></div>
+}
+else
+{
+    <div class="app-shell @(_navOpen ? "nav-open" : "")">
+        <div class="shell-backdrop" @onclick="CloseNav"></div>
+
+        <aside class="shell-sidebar">
+            <div class="shell-brand">
+                <span class="shell-brand-mark"><img src="images/logo.svg" alt="" /></span>
+                <span class="shell-brand-name">PlxBook Companion</span>
+                <button type="button" class="shell-close d-lg-none" @onclick="CloseNav" aria-label="Close menu">✕</button>
+            </div>
+
+            <div class="shell-library">
+                <label class="shell-label" for="shell-library">Library</label>
+                <select id="shell-library" class="form-select form-select-sm" @bind="SelectedLibraryKey" disabled="@AppState.IsBusy">
+                    @foreach (var lib in (AppState.Libraries ?? new()).Where(l => l.Type == "artist"))
+                    {
+                        <option value="@lib.Key">@lib.Title</option>
+                    }
+                </select>
+                <div class="shell-language" title="Wrong language? Change it in Plex: Edit Library. The searches follow it unless a country is chosen in Settings.">
+                    Language in Plex: @BookMarkets.LanguageName(AppState.SelectedLibrary.Language)
+                </div>
+            </div>
+
+            <nav class="shell-nav">
+            <a class="shell-nav-link @(IsActive("/prepare") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/prepare")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                        </svg>
+                <span>Prepare Book</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/add-audiobooks") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/add-audiobooks")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                        </svg>
+                <span>Move Book</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/metadata") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/metadata")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                        </svg>
+                <span>Update Metadata</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/author-portraits") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/author-portraits")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                        </svg>
+                <span>Authors</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/single-track") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/single-track")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                        </svg>
+                <span>Single Track</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/prepare-zip") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/prepare-zip")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4" /></svg>
+                <span>Prepare Zip</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/settings") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/settings")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                <span>Settings</span>
+            </a>
+            <a class="shell-nav-link @(IsActive("/about") ? "active" : "") @(AppState.IsBusy ? "disabled" : "")"
+               href="@(AppState.IsBusy ? null : "/about")" @onclick="CloseNav">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                <span>About</span>
+            </a>
+            </nav>
+
+            <div class="shell-footer">
+                @if (AppState.IsBusy && AppState.ShowBusyIndicator)
+                {
+                    <div class="shell-busy">
+                        <span class="spinner-border spinner-border-sm"></span>
+                        <span>@(AppState.BusyMessage ?? "Working...")</span>
+                    </div>
+                }
+                <div class="shell-user">
+                    <span class="shell-username" title="@AppState.CurrentUser?.username">@AppState.CurrentUser?.username</span>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="Logout">Log out</button>
+                </div>
+            </div>
+        </aside>
+
+        <div class="shell-main">
+            <header class="shell-topbar d-lg-none">
+                <button type="button" class="shell-hamburger" @onclick="ToggleNav" aria-label="Open menu" disabled="@AppState.IsBusy">
+                    <span></span><span></span><span></span>
+                </button>
+                <span class="shell-topbar-title">@CurrentPageTitle</span>
+                @if (AppState.IsBusy && AppState.ShowBusyIndicator)
+                {
+                    <span class="spinner-border spinner-border-sm ms-auto" style="color: var(--plex-orange);"></span>
+                }
+            </header>
+            <div class="shell-content">
+                @Body
+            </div>
+        </div>
+        @if (_folderIssues.Count > 0 && _showFolderWarning)
+        {
+            <div class="folder-access-backdrop">
+                <div class="folder-access-modal">
+                    <div class="folder-access-header">
+                        <svg class="folder-access-header-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                        </svg>
+                        <h3 class="folder-access-title">Folder access required</h3>
+                    </div>
+                    <div class="folder-access-body">
+                        <p class="folder-access-intro">
+                            The following folders need access before PlxBook Companion can read or write to them.
+                            Click <strong>Grant access</strong> on each row to allow it.
+                        </p>
+                        <ul class="folder-access-list">
+                            @foreach (var issue in _folderIssues)
+                            {
+                                <li class="folder-access-item">
+                                    <div class="folder-access-item-info">
+                                        <div class="folder-access-item-name">@issue.FolderName</div>
+                                        <div class="folder-access-item-path">@issue.Path</div>
+                                        <div class="folder-access-item-error">@issue.Error</div>
+                                    </div>
+                                    <div class="folder-access-item-actions">
+                                        <button class="folder-access-btn folder-access-btn-reveal" @onclick="() => OpenInFinder(issue.Path)">Reveal</button>
+                                        <button class="folder-access-btn folder-access-btn-grant" disabled="@_isGranting" @onclick="() => GrantAccessAsync(issue.Path)">Grant access</button>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                    <div class="folder-access-footer">
+                        <button class="folder-access-btn folder-access-btn-skip" @onclick="DismissFolderWarning">Skip for now</button>
+                        <button class="folder-access-btn folder-access-btn-done" @onclick="RecheckAndClose">Done</button>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool _isInitializing = true;
+    private List<FolderAccessIssue> _folderIssues = new();
+    private bool _showFolderWarning = true;
+    private bool _isGranting = false;
+
+    private IDisposable? _navigationLock;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AppState.OnAuthenticationChanged += OnAuthChanged;
+        AppState.OnStateChanged += OnStateChanged;
+        _navigationLock = NavigationManager.RegisterLocationChangingHandler(OnLocationChanging);
+        NavigationManager.LocationChanged += OnLocationChanged;
+
+        await AppState.InitializeAsync();
+
+        _isInitializing = false;
+
+        // Redirect to settings if not configured
+        if (!SettingsService.IsConfigured && !IsActive("/settings"))
+        {
+            NavigationManager.NavigateTo("/settings");
+        }
+
+        if (SettingsService.IsConfigured)
+        {
+            _folderIssues = SettingsService.ValidateFolderAccess();
+        }
+    }
+
+    private void DismissFolderWarning()
+    {
+        _showFolderWarning = false;
+    }
+
+    private void RecheckFolderAccess()
+    {
+        _folderIssues = SettingsService.ValidateFolderAccess();
+        _showFolderWarning = true;
+        StateHasChanged();
+    }
+
+    private void RecheckAndClose()
+    {
+        _folderIssues = SettingsService.ValidateFolderAccess();
+        // Only auto-close when all issues are resolved; otherwise keep dialog open with the remaining rows.
+        if (_folderIssues.Count == 0)
+        {
+            _showFolderWarning = false;
+            // Notify listening pages to drop their "cannot access" state. Covers the case where
+            // the user granted access outside the in-app picker (e.g., via macOS Settings) and
+            // also the case where a page subscribed to the picker event after it fired.
+            FolderPicker.RaiseAccessGranted(string.Empty);
+        }
+        StateHasChanged();
+    }
+
+    private async Task GrantAccessAsync(string path)
+    {
+        if (_isGranting) return;
+        _isGranting = true;
+        StateHasChanged();
+        try
+        {
+            var selected = await FolderPicker.PickFolderAsync(path);
+            if (!string.IsNullOrEmpty(selected))
+            {
+                Console.WriteLine($"[AppShell] Access granted via picker: {selected}");
+            }
+            // Re-check whether this path is now accessible; row will disappear if resolved.
+            _folderIssues = SettingsService.ValidateFolderAccess();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[AppShell] Error granting access: {ex.Message}");
+        }
+        finally
+        {
+            _isGranting = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OpenInFinder(string path)
+    {
+        try
+        {
+            // If the exact path is accessible, reveal it directly; otherwise fall back to /Volumes
+            // so the user can mount the missing network share.
+            var targetPath = System.IO.Directory.Exists(path) ? path : "/Volumes";
+
+#if MACCATALYST
+            var url = Foundation.NSUrl.FromFilename(targetPath);
+            UIKit.UIApplication.SharedApplication.OpenUrl(url, new UIKit.UIApplicationOpenUrlOptions(), null);
+#endif
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[AppShell] Error opening Finder: {ex.Message}");
+        }
+    }
+
+    private ValueTask OnLocationChanging(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
+    {
+        if (AppState.IsBusy)
+        {
+            context.PreventNavigation();
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        _navOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnAuthChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnStateChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void Logout()
+    {
+        AppState.Logout();
+    }
+
+    private void ChangeLibrary()
+    {
+        AppState.ClearLibrarySelection();
+    }
+
+    // Offcanvas state for narrow windows. Every navigation closes it; wide layouts ignore it.
+    private bool _navOpen;
+    private void ToggleNav() => _navOpen = !_navOpen;
+    private void CloseNav() => _navOpen = false;
+
+    /// <summary>The sidebar's library picker: one global choice, followed by every page.</summary>
+    private string SelectedLibraryKey
+    {
+        get => AppState.SelectedLibrary?.Key ?? "";
+        set
+        {
+            var lib = AppState.Libraries?.FirstOrDefault(l => l.Key == value);
+            if (lib != null && lib.Key != AppState.SelectedLibrary?.Key) AppState.SelectLibrary(lib);
+        }
+    }
+
+    private string CurrentPageTitle => NavItems.FirstOrDefault(i => IsActive(i.Route)).Label ?? "PlxBook Companion";
+
+    private static readonly (string Route, string Label)[] NavItems =
+    {
+        ("/prepare", "Prepare Book"),
+        ("/add-audiobooks", "Move Book"),
+        ("/metadata", "Update Metadata"),
+        ("/author-portraits", "Authors"),
+        ("/single-track", "Single Track"),
+        ("/prepare-zip", "Prepare Zip"),
+        ("/settings", "Settings"),
+        ("/about", "About"),
+    };
+
+    private bool IsActive(string path)
+    {
+        var currentPath = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+
+        var page = currentPath.Split('?', '#')[0];
+
+        // The app opens on Prepare Book.
+        if (page.Length == 0) return path == "/prepare";
+
+        return page.Equals(path.TrimStart('/'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Dispose()
+    {
+        AppState.OnAuthenticationChanged -= OnAuthChanged;
+        AppState.OnStateChanged -= OnStateChanged;
+        _navigationLock?.Dispose();
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+}

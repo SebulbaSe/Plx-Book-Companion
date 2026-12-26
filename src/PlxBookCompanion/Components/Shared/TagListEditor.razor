@@ -1,0 +1,180 @@
+@* Chips for a list of values from a Plex tag catalogue, the same shape as GenreEditor but bound to
+   any catalogue. Used for the extra series a crossover belongs to, where the list is usually empty
+   and never long. Enter or comma adds what was typed, whether or not it is in the catalogue. *@
+
+<div class="tl-wrap">
+    <div class="tl-container">
+        @foreach (var value in Values)
+        {
+            <span class="tl-chip @(FirstIsPrimary && value == Values[0] ? "primary" : "")"
+                  title="@(FirstIsPrimary && value == Values[0] ? "Primary: names the folder and the tracks" : null)">
+                @value
+                @if (FirstIsPrimary && Values.Count > 1 && value != Values[0])
+                {
+                    <button type="button" class="tl-promote" @onclick="() => MakePrimary(value)" @onclick:stopPropagation="true"
+                            tabindex="-1" title="Make this the primary series">▲</button>
+                }
+                <button type="button" class="tl-remove" @onclick="() => Remove(value)" @onclick:stopPropagation="true"
+                        tabindex="-1" aria-label="Remove @value">×</button>
+            </span>
+        }
+        <input type="text" class="tl-input" value="@_text" @oninput="OnInput" @onkeydown="OnKeyDown"
+               @onblur="OnBlur" tabindex="@TabIndex" placeholder="@(Values.Count == 0 ? Placeholder : "+")"
+               autocomplete="off" />
+    </div>
+    @if (_suggestions.Count > 0)
+    {
+        <div class="tl-dropdown" role="listbox">
+            @for (var i = 0; i < _suggestions.Count; i++)
+            {
+                var index = i;
+                var item = _suggestions[i];
+                <div class="tl-item @(index == _highlight ? "active" : "")" role="option"
+                     @onmousedown:preventDefault="true" @onclick="() => Add(item)">@item</div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .tl-wrap { position: relative; }
+    .tl-container {
+        display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.35rem; min-height: 34px; align-items: center;
+        background: var(--background, #16213e); border: 1px solid var(--border-color, #2d3a4f); border-radius: 0.25rem;
+    }
+    .tl-chip {
+        display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.45rem;
+        background: var(--plex-orange, #e5a00d); color: #000; border-radius: 4px; font-size: 0.78rem; font-weight: 500;
+    }
+    .tl-chip:not(.primary) { background: var(--surface-lighter, #2a3550); color: var(--text-primary, #e5e5e5); }
+    .tl-remove, .tl-promote { background: none; border: none; color: inherit; font-size: 1rem; line-height: 1; padding: 0; cursor: pointer; opacity: .7; }
+    .tl-promote { font-size: 0.7rem; }
+    .tl-remove:hover, .tl-promote:hover { opacity: 1; }
+    .tl-input { flex: 1; min-width: 90px; border: none; background: transparent; color: var(--text-primary, #e5e5e5); outline: none; font-size: 0.82rem; padding: 0.15rem; }
+    .tl-input::placeholder { color: var(--text-muted, #8b949e); }
+    .tl-dropdown {
+        position: absolute; left: 0; right: 0; top: 100%; z-index: 1060; margin-top: 2px; max-height: 200px; overflow-y: auto;
+        background: var(--surface-light, #1f2a44); border: 1px solid var(--border-color, #2d3a4f); border-radius: 0.25rem;
+        box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+    }
+    .tl-item { padding: 0.3rem 0.55rem; font-size: 0.82rem; color: var(--text-primary, #e5e5e5); cursor: pointer; }
+    .tl-item.active, .tl-item:hover { background: var(--plex-orange, #e5a00d); color: #000; }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public List<string> Values { get; set; } = new();
+    [Parameter, EditorRequired] public PlexTagCatalog Catalog { get; set; } = default!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Add...";
+    [Parameter] public int TabIndex { get; set; }
+    [Parameter] public int MinChars { get; set; } = 2;
+    [Parameter] public int MaxSuggestions { get; set; } = 8;
+
+    /// <summary>
+    /// True when order matters and the first value is the primary one. It is drawn in the accent
+    /// colour and the others get an arrow to promote them.
+    /// </summary>
+    [Parameter] public bool FirstIsPrimary { get; set; }
+
+    /// <summary>
+    /// True where the field sits next to a Save button: text typed without Enter is added when the
+    /// field loses focus, which happens before the click on Save, instead of being dropped.
+    /// </summary>
+    [Parameter] public bool AddOnBlur { get; set; }
+
+    private string _text = "";
+    private List<string> _suggestions = new();
+    private int _highlight = -1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Catalog.Cached.Count == 0) await Catalog.GetAllAsync();
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        if (_text.EndsWith(','))
+        {
+            _ = Add(_text.TrimEnd(',').Trim());
+            return;
+        }
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        var query = _text.Trim();
+        if (query.Length < MinChars) { Close(); return; }
+        _suggestions = Catalog.Suggest(query, Values, MaxSuggestions).ToList();
+        _highlight = _suggestions.Count > 0 ? 0 : -1;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown" when _suggestions.Count > 0:
+                _highlight = (_highlight + 1) % _suggestions.Count;
+                break;
+            case "ArrowUp" when _suggestions.Count > 0:
+                _highlight = (_highlight - 1 + _suggestions.Count) % _suggestions.Count;
+                break;
+            case "Enter":
+                await Add(_highlight >= 0 && _suggestions.Count > 0 ? _suggestions[_highlight] : _text.Trim());
+                break;
+            case "Backspace" when _text.Length == 0 && Values.Count > 0:
+                Remove(Values[^1]);
+                break;
+            case "Escape":
+                Close();
+                break;
+        }
+    }
+
+    private async Task Add(string value)
+    {
+        value = value.Trim();
+        if (value.Length > 0 && !Values.Contains(value, StringComparer.CurrentCultureIgnoreCase))
+        {
+            Values.Add(Catalog.FindExact(value) ?? value);
+            Catalog.Remember(value);
+            await OnChanged.InvokeAsync();
+        }
+        _text = "";
+        Close();
+    }
+
+    private void MakePrimary(string value)
+    {
+        if (!Values.Remove(value)) return;
+        Values.Insert(0, value);
+        _ = OnChanged.InvokeAsync();
+    }
+
+    private void Remove(string value)
+    {
+        Values.Remove(value);
+        _ = OnChanged.InvokeAsync();
+    }
+
+    /// <summary>Closed on a delay so a click on a suggestion lands before the list disappears.</summary>
+    private async Task OnBlur()
+    {
+        // Suggestions keep the focus when clicked (mousedown is prevented), so this is never half a pick.
+        if (AddOnBlur && _text.Trim().Length > 0)
+        {
+            await Add(_text);
+            return;
+        }
+        await Task.Delay(150);
+        Close();
+        StateHasChanged();
+    }
+
+    private void Close()
+    {
+        _suggestions = new();
+        _highlight = -1;
+    }
+}

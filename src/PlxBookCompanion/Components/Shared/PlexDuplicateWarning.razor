@@ -1,0 +1,49 @@
+@if (IsChecking)
+{
+    <div class="alert alert-secondary py-2 mb-3 d-flex align-items-center gap-2">
+        <span class="spinner-border spinner-border-sm"></span>
+        <span>Checking if book exists in Plex...</span>
+    </div>
+}
+else if (ExistingBook != null)
+{
+    <div class="alert alert-warning py-2 mb-3">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <strong>Already in Plex:</strong> @ExistingBook.Title
+                <span class="text-muted">by @ExistingBook.ParentTitle</span>
+                <div class="small mt-1">
+                    <span class="me-3">Plex: @PlexTrackCount tracks, @FormatHelper.FileSize(PlexTotalSize)</span>
+                    @if (LocalTrackCount > 0)
+                    {
+                        <span>Local: @LocalTrackCount tracks, @FormatHelper.FileSize(LocalTotalSize)</span>
+                    }
+                </div>
+            </div>
+            <div class="d-flex gap-2 align-items-start">
+                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="OnDeletePlex" title="Delete the copy in Plex">
+                    Delete Plex version
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" @onclick="OnDeleteLocal" title="Delete this local version">
+                    Delete local version
+                </button>
+                @if (OnDismiss.HasDelegate)
+                {
+                    <button type="button" class="btn-close btn-sm" @onclick="OnDismiss"></button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsChecking { get; set; }
+    [Parameter] public PlxBookCompanion.Models.Metadata? ExistingBook { get; set; }
+    [Parameter] public int PlexTrackCount { get; set; }
+    [Parameter] public long PlexTotalSize { get; set; }
+    [Parameter] public int LocalTrackCount { get; set; }
+    [Parameter] public long LocalTotalSize { get; set; }
+    [Parameter] public EventCallback OnDeletePlex { get; set; }
+    [Parameter] public EventCallback OnDeleteLocal { get; set; }
+    [Parameter] public EventCallback OnDismiss { get; set; }
+}

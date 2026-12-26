@@ -1,0 +1,847 @@
+@page "/author-portraits"
+@layout AppShellLayout
+@using PlexMetadata = PlxBookCompanion.Models.Metadata
+@inject AppStateService AppState
+@inject AuthorImageSearchService ImageSearch
+@inject IJSRuntime JSRuntime
+@inject AuthorPortraitSession Session
+@implements IDisposable
+
+<style>
+    .author-list-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        cursor: pointer;
+        border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .author-list-item:hover {
+        background: rgba(255,255,255,0.08);
+    }
+    .author-list-item.active {
+        background: rgba(13, 110, 253, 0.25);
+        border-left: 3px solid #0d6efd;
+    }
+    .author-thumb {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+    }
+    .author-thumb-placeholder {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: rgba(255,255,255,0.1);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: rgba(255,255,255,0.3);
+        font-size: 18px;
+    }
+    .image-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 12px;
+    }
+    .image-option {
+        position: relative;
+        cursor: pointer;
+        border: 2px solid transparent;
+        border-radius: 8px;
+        overflow: hidden;
+        transition: border-color 0.2s;
+    }
+    .image-option:hover {
+        border-color: #0d6efd;
+    }
+    .image-option img {
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+    }
+    .image-option.free-licensed {
+        outline: 2px solid #198754;
+    }
+    .image-option .licence-badge {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        background: #198754;
+        color: white;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 10px;
+    }
+    .image-option .source-badge {
+        position: absolute;
+        bottom: 4px;
+        left: 4px;
+        background: rgba(0,0,0,0.7);
+        color: white;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 10px;
+    }
+    .current-portrait {
+        width: 200px;
+        height: 200px;
+        border-radius: 8px;
+        object-fit: cover;
+    }
+    .current-portrait-placeholder {
+        width: 200px;
+        height: 200px;
+        border-radius: 8px;
+        background: rgba(255,255,255,0.05);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: rgba(255,255,255,0.2);
+        font-size: 48px;
+    }
+    .bio-text {
+        max-height: 200px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        color: #d0d0d0;
+    }
+    textarea.bio-text {
+        resize: vertical;
+    }
+    .ap-wrapper .form-control {
+        background: #1e1e1e;
+        color: #d0d0d0;
+        border-color: rgba(255,255,255,0.15);
+    }
+    .ap-wrapper .form-control:focus {
+        background: #1e1e1e;
+        color: #d0d0d0;
+        border-color: #4a9eff;
+        box-shadow: 0 0 0 0.2rem rgba(74, 158, 255, 0.25);
+    }
+    .ap-wrapper .card {
+        background: #2a2a2a;
+        border-color: rgba(255,255,255,0.1);
+        color: #e0e0e0;
+    }
+    .ap-wrapper .card-header {
+        background: rgba(255,255,255,0.05);
+        border-color: rgba(255,255,255,0.1);
+        color: #e0e0e0;
+    }
+    .ap-wrapper h5, .ap-wrapper h6 {
+        color: #e0e0e0;
+    }
+    .author-list-item span {
+        color: #e0e0e0;
+    }
+    .author-info-col {
+        min-width: 260px;
+        flex-basis: 260px;
+    }
+    .author-books {
+        flex: 0 1 300px;
+        min-width: 220px;
+        max-height: 200px;
+        display: flex;
+        flex-direction: column;
+        color: #e0e0e0;
+    }
+    .author-book-list {
+        list-style: none;
+        margin: 4px 0 0;
+        padding: 0;
+        overflow-y: auto;
+        font-size: 0.8rem;
+        line-height: 1.35;
+    }
+    .author-book-list li {
+        display: flex;
+        gap: 8px;
+        padding: 2px 0;
+        border-bottom: 1px solid rgba(255,255,255,0.05);
+        color: #d0d0d0;
+    }
+    .author-book-year {
+        flex-shrink: 0;
+        width: 2.6rem;
+        color: rgba(255,255,255,0.45);
+        font-variant-numeric: tabular-nums;
+    }
+    .author-missing-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: rgba(220, 53, 69, 0.15);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: #dc3545;
+        font-size: 14px;
+    }
+</style>
+
+<div class="ap-wrapper">
+    <div class="ap-header mb-2">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h5 class="mb-0 page-title">Author Portraits</h5>
+            <div class="d-flex align-items-center gap-2">
+                @if (_authors != null)
+                {
+                    <span class="text-muted small">
+                        @FilteredAuthors.Count() of @_authors.Count authors
+                    </span>
+                }
+                <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="checkbox" id="hideWithImages"
+                           @bind="_hideWithImages" />
+                    <label class="form-check-label small" for="hideWithImages">Hide complete</label>
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="RefreshAuthors"
+                        disabled="@_isLoading">
+                    @if (_isLoading)
+                    {
+                        <span class="spinner-border spinner-border-sm"></span>
+                    }
+                    else
+                    {
+                        <span>Refresh</span>
+                    }
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="ap-content @(_selectedAuthor != null ? "md-show-detail" : "")">
+        <!-- Author list -->
+        <div class="ap-col-list">
+            <div class="card ap-card">
+                <div class="card-header p-2">
+                    <input type="text" class="form-control form-control-sm"
+                           placeholder="Filter authors..."
+                           @bind="_authorFilter" @bind:event="oninput" />
+                </div>
+                <div class="card-body p-0">
+                    @if (_authors == null)
+                    {
+                        <div class="text-center p-3">
+                            <span class="spinner-border spinner-border-sm"></span> Loading...
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var author in FilteredAuthors)
+                        {
+                            <div class="author-list-item @(_selectedAuthor?.RatingKey == author.RatingKey ? "active" : "")"
+                                 @onclick="() => SelectAuthor(author)">
+                                @if (_authorThumbnails.TryGetValue(author.RatingKey, out var thumbBase64))
+                                {
+                                    <img class="author-thumb" src="@thumbBase64" />
+                                }
+                                else if (!string.IsNullOrEmpty(author.Thumb))
+                                {
+                                    <div class="author-thumb-placeholder">
+                                        <span class="spinner-border spinner-border-sm" style="width:16px;height:16px;"></span>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="author-missing-icon">✗</div>
+                                }
+                                <span class="text-truncate flex-grow-1">@author.Title</span>
+                                @if (string.IsNullOrEmpty(author.Summary))
+                                {
+                                    <span class="badge bg-secondary opacity-50" style="font-size:9px;" title="No biography">no bio</span>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Detail panel -->
+        <div class="ap-col-detail">
+            <div class="card ap-card">
+                <div class="card-body">
+                    @if (_selectedAuthor == null)
+                    {
+                        <div class="text-center text-muted p-5">
+                            Select an author to search for portraits
+                        </div>
+                    }
+                    else
+                    {
+                        <button type="button" class="md-back" aria-label="Back to list" @onclick="CloseAuthor">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                        </button>
+                        <div class="d-flex flex-wrap gap-3 mb-3">
+                            <!-- Current image -->
+                            <div>
+                                @if (!string.IsNullOrEmpty(_authorImageBase64))
+                                {
+                                    <img class="current-portrait" src="@_authorImageBase64" />
+                                }
+                                else
+                                {
+                                    <div class="current-portrait-placeholder">?</div>
+                                }
+                            </div>
+                            <!-- Author info -->
+                            <div class="flex-grow-1 author-info-col">
+                                <h5>@_selectedAuthor.Title</h5>
+                                @if (!string.IsNullOrEmpty(_selectedAuthor.Summary))
+                                {
+                                    <div class="mb-2">
+                                        <strong class="small">Current description in Plex:</strong>
+                                        <div class="bio-text small text-muted mt-1">@_selectedAuthor.Summary</div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <p class="text-muted small">No description in Plex</p>
+                                }
+                                <div class="d-flex gap-2 align-items-center">
+                                    <button class="btn btn-primary btn-sm" @onclick="SearchAuthor"
+                                            disabled="@_isSearching">
+                                        @if (_isSearching)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1"></span>
+                                        }
+                                        Search portraits &amp; bio
+                                    </button>
+                                    <div class="form-check form-check-inline mb-0">
+                                        <input class="form-check-input" type="checkbox" id="includeStorytel"
+                                               @bind="_includeStorytel" />
+                                        <label class="form-check-label small" for="includeStorytel">Include Storytel</label>
+                                    </div>
+                                    <button class="btn btn-outline-secondary btn-sm"
+                                            @onclick="OpenGoogleImages">
+                                        Open Google Images
+                                    </button>
+                                    <button class="btn btn-outline-secondary btn-sm" title="Google's ordinary results for the author - for the biography"
+                                            @onclick="OpenGoogleSearch">
+                                        Open Google
+                                    </button>
+                                </div>
+                            </div>
+                            <!-- The author's books in this library: tells a namesake from the right person. -->
+                            <div class="author-books">
+                                <strong class="small">In Plex@(_authorBooks is { } counted ? $" ({counted.Count})" : "")</strong>
+                                @if (_authorBooksError is { } booksError)
+                                {
+                                    <div class="text-danger small mt-1">@booksError</div>
+                                }
+                                else if (_authorBooks is null)
+                                {
+                                    <div class="small text-muted mt-1"><span class="spinner-border spinner-border-sm me-1"></span>Loading…</div>
+                                }
+                                else if (_authorBooks.Count == 0)
+                                {
+                                    <div class="small text-muted mt-1">No books</div>
+                                }
+                                else
+                                {
+                                    <ul class="author-book-list">
+                                        @foreach (var book in _authorBooks)
+                                        {
+                                            <li><span class="author-book-year">@(book.Year?.ToString() ?? "")</span><span>@book.Title</span></li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+                        </div>
+
+                        @if (_previousDone is { } done)
+                        {
+                            <div class="alert alert-success py-1 small">@done</div>
+                        }
+                        @if (_updateMessage != null)
+                        {
+                            <div class="alert @(_updateSuccess ? "alert-success" : "alert-danger") py-1 small">
+                                @_updateMessage
+                            </div>
+                        }
+
+                        @if (_searchResults != null)
+                        {
+                            <!-- Image results -->
+                            @if (_searchResults.Images.Count > 0)
+                            {
+                                <h6>Portrait options (@_searchResults.Images.Count found)</h6>
+                                <div class="image-grid mb-3">
+                                    @foreach (var img in _searchResults.Images)
+                                    {
+                                        <div class="image-option @(img.IsFreeLicensed ? "free-licensed" : "")"
+                                             title="@(img.IsFreeLicensed ? img.CreditLine : "Unknown licence — fine for your own library, not for redistribution")"
+                                             @onclick="() => UseImage(img)">
+                                            <img src="@img.Url" loading="lazy"
+                                                 onerror="this.parentElement.style.display='none'" />
+                                            <span class="source-badge">@img.Source</span>
+                                            @if (img.IsFreeLicensed)
+                                            {
+                                                <span class="licence-badge" title="@img.CreditLine">✓ free</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="alert alert-warning py-1 small mb-3">
+                                    No portrait images found. Try Google Images.
+                                </div>
+                            }
+
+                            <!-- Manual image URL -->
+                            <div class="input-group input-group-sm mb-3">
+                                <input type="text" class="form-control" placeholder="Paste image URL here..."
+                                       @bind="_manualImageUrl" />
+                                <button class="btn btn-outline-success" type="button"
+                                        disabled="@string.IsNullOrWhiteSpace(_manualImageUrl)"
+                                        @onclick="UseManualImageUrl">
+                                    Use URL
+                                </button>
+                            </div>
+
+                            <!-- Biography results -->
+                            <h6>Biographies @(_searchResults.Biographies.Count > 0 ? $"found ({_searchResults.Biographies.Count})" : "— none found, write your own below")</h6>
+                            @if (!string.IsNullOrEmpty(_searchResults.WikidataDescription))
+                            {
+                                <div class="alert alert-info py-1 small mb-2">
+                                    Wikidata identifies this person as <strong>@_searchResults.WikidataDescription</strong>.
+                                </div>
+                            }
+                            @foreach (var bio in _searchResults.Biographies)
+                            {
+                                <div class="card mb-2 @(string.IsNullOrEmpty(bio.Warning) ? "" : "border-warning")">
+                                    <div class="card-header py-1 px-2 d-flex justify-content-between align-items-center">
+                                        <span class="small fw-bold">
+                                            @bio.Source (@bio.Language.ToUpper())
+                                            @if (bio.IsVerified)
+                                            {
+                                                <span class="badge bg-success ms-1" title="Wikidata confirms this is the right person">✓</span>
+                                            }
+                                        </span>
+                                        <div class="d-flex gap-1">
+                                            <button class="btn btn-outline-success btn-sm py-0 px-2"
+                                                    @onclick="() => UseBiography(bio)">
+                                                Use this
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="card-body py-2 px-2">
+                                        @if (!string.IsNullOrEmpty(bio.Warning))
+                                        {
+                                            <div class="alert alert-warning py-1 px-2 small mb-2">@bio.Warning</div>
+                                        }
+                                        <textarea class="bio-text small form-control form-control-sm"
+                                                  rows="5"
+                                                  @bind="bio.Text"></textarea>
+                                    </div>
+                                </div>
+                            }
+                            <div class="card mb-2">
+                                <div class="card-header py-1 px-2 d-flex justify-content-between align-items-center">
+                                    <span class="small fw-bold">
+                                        Custom
+                                    </span>
+                                    <button class="btn btn-outline-success btn-sm py-0 px-2"
+                                            @onclick="() => UseBiography(_draft.Custom)">
+                                        Use this
+                                    </button>
+                                </div>
+                                <div class="card-body py-2 px-2">
+                                    <textarea class="bio-text small form-control form-control-sm"
+                                              rows="5"
+                                              placeholder="Write or paste a biography here..."
+                                              @bind="_draft.Custom.Text"></textarea>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private PlexService PlexService => AppState.PlexService;
+
+    private List<PlexMetadata>? _authors;
+    private PlexMetadata? _selectedAuthor;
+    private string _authorFilter = "";
+    private bool _hideWithImages = true;
+    private bool _isLoading;
+    private bool _isSearching;
+    private string? _authorImageBase64;
+    /// <summary>Shown after moving on by itself: what was saved on the author before.</summary>
+    private string? _previousDone;
+    /// <summary>The selected author's books in this library; null while loading.</summary>
+    private List<PlexMetadata>? _authorBooks;
+    private string? _authorBooksError;
+    private AuthorSearchResults? _searchResults;
+    private string? _updateMessage;
+    private bool _updateSuccess;
+    private string? _lastLibraryKey;
+    private Dictionary<string, string> _authorThumbnails = new();
+    private bool _includeStorytel;
+    /// <summary>The shown author's Custom text, kept in the session while the page is away.</summary>
+    private AuthorBioDraft _draft = new();
+
+    private string _manualImageUrl = "";
+
+    private IEnumerable<PlexMetadata> FilteredAuthors =>
+        (_authors ?? Enumerable.Empty<PlexMetadata>())
+        .Where(a => string.IsNullOrEmpty(_authorFilter) ||
+                     (a.Title?.Contains(_authorFilter, StringComparison.OrdinalIgnoreCase) ?? false))
+        .Where(a => !_hideWithImages || string.IsNullOrEmpty(a.Thumb) || string.IsNullOrEmpty(a.Summary))
+        .OrderBy(a => a.Title);
+
+    protected override async Task OnInitializedAsync()
+    {
+        AppState.OnStateChanged += OnAppStateChanged;
+        await LoadAuthors();
+
+        // Back from another page: the author it showed, as it was left.
+        if (Session.SelectedAuthorKey is { } key && _authors?.FirstOrDefault(a => a.RatingKey == key) is { } author)
+            await SelectAuthor(author, restore: true);
+    }
+
+
+    private void CloseAuthor()
+    {
+        _selectedAuthor = null;
+        Session.SelectedAuthorKey = null;
+    }
+
+    private async void OnAppStateChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            var currentKey = AppState.SelectedLibrary?.Key;
+            if (currentKey != null && currentKey != _lastLibraryKey)
+            {
+                await LoadAuthors();
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task LoadAuthors()
+    {
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (libraryKey == null) return;
+
+        _lastLibraryKey = libraryKey;
+        if (Session.LibraryKey != libraryKey)
+        {
+            Session.LibraryKey = libraryKey;
+            Session.SelectedAuthorKey = null;
+        }
+        _isLoading = true;
+        _selectedAuthor = null;
+        _searchResults = null;
+        _authorImageBase64 = null;
+        _authorThumbnails.Clear();
+        StateHasChanged();
+
+        _authors = await PlexService.GetAuthorsAsync(libraryKey);
+
+        _isLoading = false;
+        StateHasChanged();
+
+        // Load thumbnails in background
+        _ = LoadAuthorThumbnails();
+    }
+
+    private async Task LoadAuthorThumbnails()
+    {
+        if (_authors == null) return;
+        var authorsWithThumb = _authors.Where(a => !string.IsNullOrEmpty(a.Thumb)).ToList();
+        var batch = 0;
+        foreach (var author in authorsWithThumb)
+        {
+            try
+            {
+                var base64 = await PlexService.GetImageAsBase64Async(author.Thumb, 80, 80);
+                if (!string.IsNullOrEmpty(base64))
+                {
+                    _authorThumbnails[author.RatingKey] = base64;
+                    batch++;
+                    if (batch % 5 == 0) // Update UI every 5 thumbnails
+                    {
+                        await InvokeAsync(StateHasChanged);
+                    }
+                }
+            }
+            catch { /* ignore individual failures */ }
+        }
+        // Final update for remaining
+        if (batch % 5 != 0)
+            await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshAuthors()
+    {
+        await LoadAuthors();
+    }
+
+    /// <param name="restore">Back on the page: the search results kept from before are shown again
+    /// rather than searched for anew.</param>
+    /// <param name="previousDone">Moved on by itself from a finished author: what was saved there.</param>
+    private async Task SelectAuthor(PlexMetadata author, bool restore = false, string? previousDone = null)
+    {
+        var key = author.RatingKey ?? "";
+        _previousDone = previousDone;
+        _selectedAuthor = author;
+        Session.SelectedAuthorKey = key;
+        _draft = Session.Draft(key);
+        _searchResults = restore && Session.SearchedAuthorKey == key ? Session.SearchResults : null;
+        _updateMessage = null;
+        _authorImageBase64 = null;
+        _authorBooks = null;
+        _authorBooksError = null;
+        StateHasChanged();
+        var booksTask = LoadAuthorBooksAsync(key);
+
+        // Load current image and auto-search in parallel
+        var imageTask = Task.CompletedTask;
+        if (!string.IsNullOrEmpty(author.Thumb))
+        {
+            imageTask = Task.Run(async () =>
+            {
+                _authorImageBase64 = await PlexService.GetImageAsBase64Async(author.Thumb, 200, 200);
+                await InvokeAsync(StateHasChanged);
+            });
+        }
+
+        // Auto-search for portraits & bio
+        if (_searchResults == null) await SearchAuthor();
+        await imageTask;
+        await booksTask;
+    }
+
+    /// <summary>The author's books in this library, oldest first - as an author's page sorts them in Plex.</summary>
+    private async Task LoadAuthorBooksAsync(string authorKey)
+    {
+        try
+        {
+            var books = (await PlexService.GetBooksByAuthorAsync(authorKey))
+                .OrderBy(b => b.OriginallyAvailableAt ?? (b.Year is int y ? $"{y:D4}" : "9999"), StringComparer.Ordinal)
+                .ThenBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            if (_selectedAuthor?.RatingKey != authorKey) return; // another author was picked meanwhile
+            _authorBooks = books;
+        }
+        catch (Exception ex)
+        {
+            if (_selectedAuthor?.RatingKey != authorKey) return;
+            _authorBooksError = $"Could not load the books: {ex.Message}";
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SearchAuthor()
+    {
+        if (_selectedAuthor?.Title == null) return;
+
+        _isSearching = true;
+        _updateMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var searchedKey = _selectedAuthor.RatingKey ?? "";
+            _searchResults = await ImageSearch.SearchAsync(_selectedAuthor.Title, _includeStorytel);
+            Session.KeepSearch(searchedKey, _searchResults);
+        }
+        catch (Exception ex)
+        {
+            _updateMessage = $"Search failed: {ex.Message}";
+            _updateSuccess = false;
+        }
+
+        _isSearching = false;
+        StateHasChanged();
+    }
+
+    private async Task UseImage(AuthorImageOption img)
+    {
+        if (_selectedAuthor?.RatingKey == null) return;
+
+        _updateMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var success = await PlexService.UpdatePosterFromUrlAsync(_selectedAuthor.RatingKey, img.Url);
+            if (success)
+            {
+                _updateMessage = $"Portrait updated from {img.Source}!";
+                _updateSuccess = true;
+
+                // Reload the image
+                await Task.Delay(500); // Give Plex a moment to process
+                _selectedAuthor.Thumb = $"/library/metadata/{_selectedAuthor.RatingKey}/thumb";
+                _authorImageBase64 = await PlexService.GetImageAsBase64Async(_selectedAuthor.Thumb, 200, 200);
+                // Also update list thumbnail
+                var listThumb = await PlexService.GetImageAsBase64Async(_selectedAuthor.Thumb, 80, 80);
+                if (!string.IsNullOrEmpty(listThumb))
+                    _authorThumbnails[_selectedAuthor.RatingKey] = listThumb;
+            }
+            else
+            {
+                _updateMessage = "Failed to update portrait.";
+                _updateSuccess = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            _updateMessage = $"Error: {ex.Message}";
+            _updateSuccess = false;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Saves the description. An author who already has a portrait is then done, and the next one in
+    /// the list opens by itself - taken before saving, since "Hide complete" drops this one from it.
+    /// </summary>
+    private async Task UseBiography(AuthorBiography bio)
+    {
+        if (_selectedAuthor?.RatingKey == null) return;
+
+        _updateMessage = null;
+        StateHasChanged();
+        var author = _selectedAuthor;
+        var list = FilteredAuthors.ToList();
+        var next = list.SkipWhile(a => a.RatingKey != author.RatingKey).Skip(1).FirstOrDefault();
+
+        try
+        {
+            var success = await PlexService.UpdateAuthorSummaryAsync(author.RatingKey, bio.Text);
+            if (success)
+            {
+                _updateMessage = $"Description updated from {bio.Source} ({bio.Language.ToUpper()})!";
+                _updateSuccess = true;
+                author.Summary = bio.Text;
+                if (!string.IsNullOrEmpty(author.Thumb) && next is not null && ReferenceEquals(_selectedAuthor, author))
+                {
+                    // The new author is drawn before its search starts: bring it into view at once.
+                    var selecting = SelectAuthor(next, previousDone: $"✓ {author.Title}: description saved from {bio.Source} – on to the next author.");
+                    try { await JSRuntime.InvokeVoidAsync("eval", "document.querySelector('.author-list-item.active')?.scrollIntoView({block:'nearest'})"); } catch { }
+                    await selecting;
+                    return;
+                }
+            }
+            else
+            {
+                _updateMessage = "Failed to update description.";
+                _updateSuccess = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            _updateMessage = $"Error: {ex.Message}";
+            _updateSuccess = false;
+        }
+
+        StateHasChanged();
+    }
+
+    private Task OpenGoogleImages() =>
+        _selectedAuthor?.Title is { } name
+            ? OpenInBrowserAsync($"https://www.google.com/search?tbm=isch&q={Uri.EscapeDataString($"{name} author portrait")}")
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Google's ordinary results for the author - pages about them, no pictures - for writing the
+    /// biography. "Author" in the library's language, so pages in that language come first.
+    /// </summary>
+    private Task OpenGoogleSearch()
+    {
+        if (_selectedAuthor?.Title is not { } name) return Task.CompletedTask;
+        var word = (AppState.SelectedLibrary?.Language ?? "").Split('-')[0].ToLowerInvariant() switch
+        {
+            "sv" => "författare",
+            "da" or "no" or "nb" => "forfatter",
+            "de" => "Autor",
+            "fi" => "kirjailija",
+            "fr" => "auteur",
+            "es" => "autor",
+            "it" => "autore",
+            "nl" => "auteur",
+            "pl" => "autor",
+            _ => "author",
+        };
+        return OpenInBrowserAsync($"https://www.google.com/search?q={Uri.EscapeDataString($"\"{name}\" {word}")}");
+    }
+
+    private async Task OpenInBrowserAsync(string url)
+    {
+        try
+        {
+            await Launcher.OpenAsync(new Uri(url));
+        }
+        catch
+        {
+            // Fallback for environments where Launcher isn't available
+            await JSRuntime.InvokeVoidAsync("eval", $"window.open('{url}', '_blank')");
+        }
+    }
+
+    private async Task UseManualImageUrl()
+    {
+        if (_selectedAuthor?.RatingKey == null || string.IsNullOrWhiteSpace(_manualImageUrl)) return;
+
+        _updateMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var success = await PlexService.UpdatePosterFromUrlAsync(_selectedAuthor.RatingKey, _manualImageUrl.Trim());
+            if (success)
+            {
+                _updateMessage = "Portrait updated from URL!";
+                _updateSuccess = true;
+                _manualImageUrl = "";
+
+                // Reload the image
+                await Task.Delay(500); // Give Plex a moment to process
+                _selectedAuthor.Thumb = $"/library/metadata/{_selectedAuthor.RatingKey}/thumb";
+                _authorImageBase64 = await PlexService.GetImageAsBase64Async(_selectedAuthor.Thumb, 200, 200);
+                // Update list thumbnail
+                var listThumb = await PlexService.GetImageAsBase64Async(_selectedAuthor.Thumb, 80, 80);
+                if (!string.IsNullOrEmpty(listThumb))
+                    _authorThumbnails[_selectedAuthor.RatingKey] = listThumb;
+            }
+            else
+            {
+                _updateMessage = "Failed to update portrait from URL.";
+                _updateSuccess = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            _updateMessage = $"Error: {ex.Message}";
+            _updateSuccess = false;
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        AppState.OnStateChanged -= OnAppStateChanged;
+    }
+}

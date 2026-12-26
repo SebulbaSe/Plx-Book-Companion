@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="456" height="456" viewBox="0 0 456 456" version="1.1" xmlns="http://www.w3.org/2000/svg">
+    <!-- Background layer only. The mark lives in appiconfg.svg and nowhere else: this file used to
+         carry its own full-size copy of it, which meant the adaptive icon drew the logo twice - once
+         here at full size, ignoring the safe zone, and once from the foreground. That is why the X
+         touched the edge of the circle no matter what the foreground did.
+
+         No rounded corners: Android masks the background itself, to whatever shape the launcher
+         uses, so the square must reach every edge. -->
+    <rect x="0" y="0" width="456" height="456" fill="#1F1F1F"/>
+</svg>

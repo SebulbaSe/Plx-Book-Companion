@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <!-- See https://aka.ms/maui-publish-app-store#add-entitlements for more information about adding entitlements.-->
+    <dict>
+        <!-- Not sandboxed: the app runs ffmpeg and works in folders on network shares -->
+        <key>com.apple.security.app-sandbox</key>
+        <false/>
+        <!-- Network client access -->
+        <key>com.apple.security.network.client</key>
+        <true/>
+        <!-- Read/write access to user-selected files -->
+        <key>com.apple.security.files.user-selected.read-write</key>
+        <true/>
+        <!-- Read/write access to /Volumes for network shares -->
+        <key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
+        <array>
+            <string>/Volumes/</string>
+        </array>
+    </dict>
+</plist>

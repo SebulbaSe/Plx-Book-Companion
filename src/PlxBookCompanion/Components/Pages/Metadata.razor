@@ -1,0 +1,2393 @@
+@page "/metadata"
+@layout AppShellLayout
+@using PlexMetadata = PlxBookCompanion.Models.Metadata
+@using System.Text.Json
+@inject AppStateService AppState
+@inject SettingsService SettingsService
+@inject StorytelService StorytelService
+@inject AudibleService AudibleService
+@inject BookMarketService Market
+@inject CompletedBooksService CompletedBooksService
+@inject OpenLibraryService OpenLibraryService
+@inject OriginalYearService OriginalYearService
+@inject LocalAudioServerService AudioServer
+@inject PendingBookService PendingBooks
+@inject IJSRuntime JSRuntime
+@inject NarratorCatalogService Narrators
+@inject SeriesCatalogService Series
+@inject GenreCatalogService Genres
+@implements IDisposable
+
+<style>
+    .image-modal-backdrop {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.85);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+        cursor: pointer;
+    }
+    .image-modal-content {
+        max-width: 90%;
+        max-height: 90%;
+        object-fit: contain;
+        border-radius: 8px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+    .clickable-image {
+        cursor: pointer;
+        transition: transform 0.1s ease;
+    }
+    .clickable-image:hover {
+        transform: scale(1.05);
+    }
+    .result-context-menu-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+    }
+    .result-context-menu {
+        position: fixed;
+        min-width: 180px;
+        background: #2a2d35;
+        border: 1px solid #3d4350;
+        border-radius: 6px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+        padding: 4px 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .result-context-menu-item {
+        background: transparent;
+        border: none;
+        color: #e1e4ea;
+        text-align: left;
+        padding: 8px 16px;
+        font-size: 0.9rem;
+        cursor: pointer;
+    }
+    .result-context-menu-item:hover {
+        background: #3d4350;
+    }
+    .list-group-item-nfo {
+        background-color: rgba(255, 193, 7, 0.15) !important;
+        border-left: 3px solid #ffc107;
+    }
+    .list-group-item-nfo:hover {
+        background-color: rgba(255, 193, 7, 0.25) !important;
+    }
+</style>
+
+<div class="app-wrapper">
+    <!-- Header with connection status -->
+    <div class="row mb-3 app-header">
+        <div class="col">
+            <div class="d-flex justify-content-between align-items-center">
+                <h3 class="mb-0 page-title">Update Metadata</h3>
+                <div class="d-flex align-items-center gap-3">
+                    @if (CompletedBooksService.IsConnected)
+                    {
+                        <span class="badge bg-success" title="@CompletedBooksService.CurrentStoragePath">Connected</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-danger" title="Not connected to network share">Not connected</span>
+                        <button class="btn btn-outline-primary btn-sm" @onclick="TryConnectNetworkShareAsync">Connect</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (_selectedAuthor == null)
+    {
+        <!-- Author List -->
+        <div class="row app-header">
+            <div class="col-md-12 mb-2">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span>
+                        @FilteredAuthors.Count() authors@(_hideCompletedAuthors ? " - hiding completed" : "")
+                        @if (_missingAuthorsStats != null)
+                        {
+                            <span class="ms-3 text-muted">|</span>
+                            <span class="ms-2 @(_missingAuthorsStats.Value.missing > 0 ? "text-warning" : "text-success")">
+                                @_missingAuthorsStats.Value.missing of @_missingAuthorsStats.Value.total books missing author
+                            </span>
+                        }
+                    </span>
+                    <div>
+                        <button class="btn btn-sm btn-outline-info me-2" @onclick="CheckMissingAuthorsAsync" disabled="@_isCheckingMissingAuthors" title="Check how many books are missing author">
+                            @if (_isCheckingMissingAuthors)
+                            {
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                            }
+                            else
+                            {
+                                <span>Check missing authors</span>
+                            }
+                        </button>
+                        <button class="btn btn-sm btn-outline-warning me-2" @onclick="ShowBooksWithoutGenresAsync" disabled="@_isLoadingMissingGenres" title="Show only authors with books missing genres">
+                            @if (_isLoadingMissingGenres)
+                            {
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                            }
+                            else
+                            {
+                                <span>Missing genres</span>
+                            }
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary me-2" @onclick="ShowBooksWithoutDescriptionsAsync" disabled="@_isLoadingMissingDescriptions" title="Show only authors with books missing a description">
+                            @if (_isLoadingMissingDescriptions)
+                            {
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                            }
+                            else
+                            {
+                                <span>Missing descriptions</span>
+                            }
+                        </button>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" id="hideCompletedAuthors" @bind="_hideCompletedAuthors" />
+                            <label class="form-check-label" for="hideCompletedAuthors">Hide completed authors</label>
+                        </div>
+                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="RefreshAuthorsAsync" disabled="@_isRefreshingAuthors" title="Reload author list">
+                            @if (_isRefreshingAuthors)
+                            {
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                            }
+                            else
+                            {
+                                <span>🔄</span>
+                            }
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="LockAllFieldsInLibrary" disabled="@_isLockingFields" title="Lock all metadata fields on every book in this library">
+                            @if (_isLockingFields)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                <span>Locking @_lockProgress / @_lockTotal...</span>
+                            }
+                            else
+                            {
+                                <span>🔒 Lock all fields</span>
+                            }
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+            <div class="app-content">
+                <div class="content-col-fixed">
+                    <div class="card content-card">
+                        <div class="card-header">
+                            <input type="text" class="form-control" placeholder="Search authors..."
+                                   @bind="_authorFilter" @bind:event="oninput" />
+                        </div>
+                        <div class="card-body p-0">
+                            @if (_authors == null)
+                            {
+                                <div class="text-center p-3">
+                                    <div class="spinner-border" role="status"></div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div id="author-list" class="list-group list-group-flush">
+                                    @foreach (var author in FilteredAuthors.Take(750))
+                                    {
+                                        var stats = CompletedBooksService.GetAuthorStats(author.RatingKey ?? "");
+                                        var isLastSelected = author.RatingKey == _lastSelectedAuthorKey;
+                                        <button id="@(isLastSelected ? "last-selected-author" : "")"
+                                                class="list-group-item list-group-item-action @(isLastSelected ? "list-group-item-info" : "")"
+                                                @onclick="() => SelectAuthorAsync(author)">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <strong>@author.Title</strong>
+                                                @if (stats.total > 0)
+                                                {
+                                                    <span class="badge @(stats.completed == stats.total ? "bg-success" : "bg-secondary")">
+                                                        @stats.completed/@stats.total
+                                                    </span>
+                                                }
+                                            </div>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+        <!-- Main Content: Books List and Metadata Editor -->
+        <div class="row app-header">
+            <div class="col-md-12 mb-2">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span>
+                        <a href="#" @onclick="ChangeAuthor" @onclick:preventDefault class="text-decoration-none">Authors</a>
+                        <span class="text-muted"> / </span>
+                        <strong>@_selectedAuthor.Title</strong>
+                        @if (!_isFlatSearch)
+                        {
+                            <span class="badge @(GetAuthorStats().completed == GetAuthorStats().total && GetAuthorStats().total > 0 ? "bg-success" : "bg-secondary") ms-2">
+                                @GetAuthorStats().completed/@(_books?.Count ?? GetAuthorStats().total) done
+                            </span>
+                        }
+                        @if (_hideCompletedBooks)
+                        {
+                            <span class="text-muted ms-2">(@FilteredBooks.Count() shown)</span>
+                        }
+                    </span>
+                    <div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" id="hideCompletedBooks" @bind="_hideCompletedBooks" />
+                            <label class="form-check-label" for="hideCompletedBooks">Hide completed books</label>
+                        </div>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="ChangeAuthor">Back to authors</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+            <div class="app-content @(_selectedBook != null ? "md-show-detail" : "")">
+                <!-- Book List -->
+                <div class="content-col" style="flex: 0 0 40%;">
+                    <div class="card content-card">
+                        <div class="card-header">
+                            <input type="text" class="form-control mb-2" placeholder="Search books..."
+                                   @bind="_bookFilter" @bind:event="oninput" />
+                            @if (GetAuthorStats().completed < (_books?.Count ?? 0))
+                            {
+                                <button class="btn btn-sm btn-success w-100" @onclick="MarkAllBooksAsCompleted">
+                                    Mark all as done
+                                </button>
+                            }
+                        </div>
+                        <div class="card-body p-0">
+                            @if (_books == null)
+                            {
+                                <div class="text-center p-3">
+                                    <div class="spinner-border" role="status"></div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="list-group list-group-flush">
+                                    @foreach (var book in FilteredBooks.Take(100))
+                                    {
+                                        var isCompleted = CompletedBooksService.IsBookCompleted(AuthorKeyFor(book), book.RatingKey ?? "");
+                                        <button class="list-group-item list-group-item-action @(book == _selectedBook ? "active" : "")"
+                                                @onclick="() => SelectBookAsync(book)">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <strong>@book.Title</strong>
+                                                    @if (!string.IsNullOrEmpty(book.OriginallyAvailableAt))
+                                                    {
+                                                        <span class="text-muted ms-2 small">(@book.OriginallyAvailableAt[..4])</span>
+                                                    }
+                                                    @if (_isFlatSearch && !string.IsNullOrEmpty(book.ParentTitle))
+                                                    {
+                                                        <div class="text-muted small">@book.ParentTitle</div>
+                                                    }
+                                                </div>
+                                                <div>
+                                                    @if (isCompleted)
+                                                    {
+                                                        <span class="badge bg-success me-1">Done</span>
+                                                    }
+                                                    @if ((book.Genre?.Length ?? 0) == 0)
+                                                    {
+                                                        <span class="badge bg-warning">Missing genre</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Metadata Editor -->
+                <div class="content-col" style="flex: 1;">
+                    @if (_selectedBook != null)
+                    {
+                        var isBookCompleted = CompletedBooksService.IsBookCompleted(AuthorKeyFor(_selectedBook), _selectedBook.RatingKey ?? "");
+                        <div class="card content-card">
+                            <div class="card-header">
+                                <div class="d-flex">
+                                    <button type="button" class="md-back" aria-label="Back to list" @onclick="() => _selectedBook = null">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                        </button>
+                                    @if (!string.IsNullOrEmpty(_bookImageBase64))
+                                    {
+                                        <img src="@_bookImageBase64" alt="@_selectedBook.Title"
+                                             style="width: 80px; height: 80px; object-fit: cover; border-radius: 4px;"
+                                             class="me-3 clickable-image"
+                                             @onclick="ShowImageModal" />
+                                    }
+                                    <div class="flex-grow-1">
+                                        <div class="d-flex justify-content-between align-items-start">
+                                            <div>
+                                                <h5 class="mb-0">@_selectedBook.Title</h5>
+                                                <small class="text-muted">@AuthorTitleFor(_selectedBook)@(!string.IsNullOrEmpty(_selectedBook.OriginallyAvailableAt) ? $" ({_selectedBook.OriginallyAvailableAt[..4]})" : "")</small>
+                                                <!-- Audio Preview -->
+                                                @if (_isLoadingTracks)
+                                                {
+                                                    <div class="mt-2">
+                                                        <span class="spinner-border spinner-border-sm me-1"></span>
+                                                        <small>Loading tracks...</small>
+                                                    </div>
+                                                }
+                                                else if (!string.IsNullOrEmpty(_currentTrackUrl))
+                                                {
+                                                    <div class="mt-2">
+                                                        <audio controls autoplay style="height: 30px; width: 250px;">
+                                                            <source src="@_currentTrackUrl" />
+                                                        </audio>
+                                                    </div>
+                                                }
+                                                else if (_bookTracks?.Count > 0)
+                                                {
+                                                    <div class="mt-2">
+                                                        <button class="btn btn-outline-primary btn-sm" @onclick="PlayFirstTrackAsync">
+                                                            ▶ Listen
+                                                        </button>
+                                                    </div>
+                                                }
+                                            </div>
+                                            <div>
+                                                @if (isBookCompleted)
+                                                {
+                                                    <button class="btn btn-outline-warning btn-sm" @onclick="MarkAsIncomplete">
+                                                        Mark as incomplete
+                                                    </button>
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <!-- Search -->
+                                <div class="mb-3">
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <label class="form-label mb-0">Search on</label>
+                                        <select class="form-select form-select-sm" style="width: auto;" @bind="_searchSource" @bind:after="OnSearchSourceChanged">
+                                            <option value="audible">@Market.Current.AudibleLabel</option>
+                                            <option value="storytel">@Market.Current.StorytelLabel</option>
+                                        </select>
+                                    </div>
+                                    <div class="input-group">
+                                        <input type="text" class="form-control" @bind="_storytelQuery"
+                                               placeholder="Search term..." @onkeypress="HandleSearchKeyPress" />
+                                        <button class="btn btn-primary" @onclick="SearchStorytelAsync" disabled="@_isSearching">
+                                            @if (_isSearching)
+                                            {
+                                                <span class="spinner-border spinner-border-sm"></span>
+                                            }
+                                            else
+                                            {
+                                                <span>Search</span>
+                                            }
+                                        </button>
+                                        <a class="btn btn-outline-secondary" href="@GetSearchUrl()" target="_blank">
+                                            Open
+                                        </a>
+                                    </div>
+                                </div>
+
+                                @if (!string.IsNullOrEmpty(_storytelDebug))
+                                {
+                                    <div class="alert alert-secondary mb-3">
+                                        <small><strong>Debug:</strong></small>
+                                        <pre class="mb-0 small" style="white-space: pre-wrap;">@_storytelDebug</pre>
+                                    </div>
+                                }
+
+                                @if (_storytelResults != null && _storytelResults.Count > 0 && _selectedStorytelResult == null && !_skipStorytelSelection)
+                                {
+                                    <!-- Search Results List -->
+                                    var bestMatch = GetBestStorytelMatch();
+                                    <div class="d-flex flex-column flex-grow-1" style="min-height: 0;">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <label class="form-label mb-0">Select book from search results (@_storytelResults.Count)</label>
+                                            <button class="btn btn-sm btn-outline-secondary" @onclick="SkipStorytelSelection">
+                                                No match, skip
+                                            </button>
+                                        </div>
+                                        <div id="storytel-results" class="list-group flex-grow-1" style="overflow-y: auto; min-height: 0;">
+                                            @foreach (var result in _storytelResults)
+                                            {
+                                                var isBestMatch = result == bestMatch;
+                                                var isFromNfo = result.IsFromNfo;
+                                                var itemClass = isFromNfo ? "list-group-item-nfo" : (isBestMatch ? "list-group-item-success" : "");
+                                                <button id="@(isBestMatch ? "best-match" : "")" class="list-group-item list-group-item-action @itemClass"
+                                                        @onclick="() => SelectStorytelResult(result)"
+                                                        @oncontextmenu="(e) => ShowResultContextMenu(e, result)"
+                                                        @oncontextmenu:preventDefault="true"
+                                                        title="Right-click for options">
+                                                    <div class="d-flex align-items-start gap-2">
+                                                        @if (!string.IsNullOrEmpty(result.ImageUrl))
+                                                        {
+                                                            <img src="@result.ImageUrl" alt="" style="width: 40px; height: 40px; object-fit: cover; border-radius: 4px; flex-shrink: 0;" />
+                                                        }
+                                                        <div class="flex-grow-1">
+                                                            <strong>@result.Title</strong>
+                                                            @if (isFromNfo)
+                                                            {
+                                                                <span class="badge bg-warning text-dark ms-2">From NFO</span>
+                                                            }
+                                                            else if (isBestMatch)
+                                                            {
+                                                                <span class="badge bg-success ms-2">Best match</span>
+                                                            }
+                                                            @if (!string.IsNullOrEmpty(result.Series))
+                                                            {
+                                                                <span class="badge bg-primary ms-2">@result.Series@(result.SeriesOrder.HasValue ? $" #{result.SeriesOrder}" : "")</span>
+                                                            }
+                                                            @if (!string.IsNullOrEmpty(result.ImageUrl) && _resultImageSizes.TryGetValue(result.ImageUrl, out var rsz))
+                                                            {
+                                                                <span class="text-muted small ms-2">@(rsz.W)×@(rsz.H)</span>
+                                                            }
+                                                            <br />
+                                                            <small class="text-muted">@result.Authors - @result.Narrators</small>
+                                                        </div>
+                                                    </div>
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                                else if (_storytelResults != null && _storytelResults.Count == 0)
+                                {
+                                    <div class="alert alert-warning">No results found. Fill in the fields manually below.</div>
+                                }
+
+                                @if (_selectedStorytelResult != null)
+                                {
+                                    <!-- Selected Result -->
+                                    var sourceLabel = _selectedStorytelResult.IsFromNfo ? "From NFO" : (_searchSource == "audible" ? "From Audible" : "From Storytel");
+                                    var alertClass = _selectedStorytelResult.IsFromNfo ? "alert-warning" : "alert-info";
+                                    <div class="alert @alertClass d-flex justify-content-between align-items-center mb-3">
+                                        <span><strong>@sourceLabel:</strong> @_selectedStorytelResult.Title</span>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="ClearStorytelSelection">Change</button>
+                                    </div>
+
+                                    <!-- Image Comparison -->
+                                    var searchImages = _storytelResults?
+                                        .Where(r => !r.IsFromNfo && !string.IsNullOrEmpty(r.ImageUrl))
+                                        .Take(5)
+                                        .Select(r => r.ImageUrl!)
+                                        .ToList() ?? new List<string>();
+                                    @if (!string.IsNullOrEmpty(_bookImageBase64) || searchImages.Count > 0)
+                                    {
+                                        <div class="mb-3">
+                                            <strong class="text-muted small d-block mb-2">Cover Images (click to enlarge, select to update)</strong>
+                                            <div class="d-flex gap-3 flex-wrap">
+                                                @if (!string.IsNullOrEmpty(_bookImageBase64))
+                                                {
+                                                    <div class="text-center">
+                                                        <img src="@_bookImageBase64" alt="Current Plex cover"
+                                                             style="width: 120px; height: 120px; object-fit: cover; border-radius: 8px; border: 3px solid @(_selectedImageSource == "plex" ? "#0d6efd" : "transparent"); cursor: pointer;"
+                                                             class="clickable-image"
+                                                             @onclick="ShowPlexImageModal" />
+                                                        <div class="small text-muted mt-1">Plex (current)</div>
+                                                        @if (_selectedImageSource != "plex")
+                                                        {
+                                                            <button class="btn btn-outline-secondary btn-sm mt-1" @onclick="SelectPlexImage">Keep</button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-primary mt-1">Selected</span>
+                                                        }
+                                                    </div>
+                                                }
+                                                @foreach (var imageUrl in searchImages)
+                                                {
+                                                    var url = imageUrl; // Capture for lambda
+                                                    var isSelected = _selectedImageUrl == url;
+                                                    <div class="text-center">
+                                                        <img src="@url" alt="Search result cover"
+                                                             style="width: 120px; height: 120px; object-fit: cover; border-radius: 8px; border: 3px solid @(isSelected ? "#0d6efd" : "transparent"); cursor: pointer;"
+                                                             class="clickable-image"
+                                                             @onclick="() => ShowImageModal(url)" />
+                                                        <div class="small text-muted mt-1">@(_searchSource == "audible" ? "Audible" : "Storytel")</div>
+                                                        @if (!isSelected)
+                                                        {
+                                                            <button class="btn btn-outline-primary btn-sm mt-1" @onclick="() => SelectSearchResultImage(url)">Use this</button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-primary mt-1">Selected</span>
+                                                        }
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                }
+
+                                @if (_selectedStorytelResult != null || (_storytelResults != null && _storytelResults.Count == 0) || _skipStorytelSelection)
+                                {
+                                <!-- Metadata Comparison - Side by Side -->
+                                <div class="row mb-2">
+                                    <div class="col-md-6"><h6 class="border-bottom pb-2">Plex (current)</h6></div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex justify-content-between align-items-center border-bottom pb-2">
+                                            <h6 class="mb-0">New values (from Storytel)</h6>
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="OpenGoogleSearchAsync">
+                                                Search on Google
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Genres -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Genres</strong>
+                                        <div class="plex-info">@(string.Join(", ", _selectedBook.Genre?.Select(g => g.tag) ?? Array.Empty<string?>()) is var plexGenres && !string.IsNullOrEmpty(plexGenres) ? plexGenres : "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">New genres to add</strong>
+                                        <div class="mt-1">
+                                            <GenreEditor Genres="_newGenres" Exclude="PlexGenres" OnChanged="StateHasChanged" />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Narrator -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Narrator</strong>
+                                        <div class="plex-info">@(string.Join(", ", _selectedBook.Style?.Select(s => s.tag) ?? Array.Empty<string?>()) is var plexNarrators && !string.IsNullOrEmpty(plexNarrators) ? plexNarrators : "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updateNarrators" disabled="@string.IsNullOrWhiteSpace(_editNarrators)" />
+                                            <strong class="text-muted small">Narrator</strong>
+                                        </div>
+                                        <TagAutocomplete Value="@_editNarrators" Multiple="true" Catalog="Narrators" Placeholder="Narrator1, Narrator2..."
+                                                         ValueChanged="@(v => { _editNarrators = v; _updateNarrators = !string.IsNullOrWhiteSpace(v); })" />
+                                    </div>
+                                </div>
+
+                                <!-- Author (Writer field in Plex) -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Author (Plex)</strong>
+                                        <div class="plex-info">@(GetPlexAuthors() ?? "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updateAuthors" disabled="@string.IsNullOrWhiteSpace(_editAuthors)" />
+                                            <strong class="text-muted small">Author (Storytel/Audible)</strong>
+                                        </div>
+                                        <input type="text" class="form-control form-control-sm" @bind="_editAuthors" @bind:event="oninput" @bind:after="@(() => _updateAuthors = !string.IsNullOrWhiteSpace(_editAuthors))" placeholder="Author name" />
+                                    </div>
+                                </div>
+
+                                <!-- Publisher -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Publisher</strong>
+                                        <div class="plex-info">@(_selectedBook.Studio ?? "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updatePublisher" disabled="@string.IsNullOrWhiteSpace(_editPublisher)" />
+                                            <strong class="text-muted small">Publisher</strong>
+                                        </div>
+                                        <input type="text" class="form-control form-control-sm" @bind="_editPublisher" @bind:event="oninput" @bind:after="@(() => _updatePublisher = !string.IsNullOrWhiteSpace(_editPublisher))" placeholder="Publisher" />
+                                    </div>
+                                </div>
+
+                                <!-- Series/Collection -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Series/Collection</strong>
+                                        <div class="plex-info">@(string.Join(", ", _selectedBook.Collection?.Select(c => c.tag) ?? Array.Empty<string?>()) is var plexSeries && !string.IsNullOrEmpty(plexSeries) ? plexSeries : "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updateCollection" disabled="@string.IsNullOrWhiteSpace(_editCollection)" />
+                                            <strong class="text-muted small">Series/Collection</strong>
+                                        </div>
+                                        <TagAutocomplete Value="@_editCollection" Catalog="Series" Placeholder="Series name"
+                                                         ValueChanged="@(v => { _editCollection = v; _updateCollection = !string.IsNullOrWhiteSpace(v); })" />
+                                    </div>
+                                </div>
+
+                                <!-- Title -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Title (Plex)</strong>
+                                        <div class="plex-info">@(_selectedBook.Title ?? "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updateTitle" disabled="@string.IsNullOrWhiteSpace(_editTitle)" />
+                                            <strong class="text-muted small">Title (Storytel)</strong>
+                                        </div>
+                                        <input type="text" class="form-control form-control-sm" @bind="_editTitle" @bind:event="oninput" @bind:after="@(() => _updateTitle = !string.IsNullOrWhiteSpace(_editTitle))" placeholder="Book title" />
+                                    </div>
+                                </div>
+
+                                <!-- Year -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Year (Plex)</strong>
+                                        <div class="plex-info">@(!string.IsNullOrEmpty(_selectedBook.OriginallyAvailableAt) ? _selectedBook.OriginallyAvailableAt[..4] : "-")</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updateYear" disabled="@(_editYear == 0)" />
+                                            <strong class="text-muted small">Year (Open Library)</strong>
+                                            @if (_isFetchingYear)
+                                            {
+                                                <span class="spinner-border spinner-border-sm ms-1"></span>
+                                            }
+                                        </div>
+                                        <input type="number" class="form-control form-control-sm" @bind="_editYear" min="1900" max="2099" style="width: 100px;" />
+                                    </div>
+                                </div>
+
+                                <!-- Description -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <strong class="text-muted small">Description (Plex)</strong>
+                                        <div class="plex-info" style="font-size: 0.9em; white-space: pre-wrap;">
+                                            @(!string.IsNullOrEmpty(_selectedBook.Summary) ? _selectedBook.Summary : "-")
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="form-check-input" @bind="_updateDescription" disabled="@string.IsNullOrWhiteSpace(_editDescription)" />
+                                            <strong class="text-muted small">Description (Storytel)</strong>
+                                        </div>
+                                        <textarea class="form-control" style="font-size: 0.9em; min-height: 150px; height: auto; resize: vertical;"
+                                                  @bind="_editDescription" @bind:event="oninput" @bind:after="@(() => _updateDescription = !string.IsNullOrWhiteSpace(_editDescription))"></textarea>
+                                    </div>
+                                </div>
+
+                                <hr />
+
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-success" @onclick="UpdateAndMarkCompleteAsync" disabled="@_isUpdating">
+                                        @if (_isUpdating)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-2"></span>
+                                        }
+                                        @(HasChanges() ? "Update and mark as done" : "Mark as done")
+                                    </button>
+                                </div>
+
+                                @if (!string.IsNullOrEmpty(_updateMessage))
+                                {
+                                    <div class="alert @(_updateSuccess ? "alert-success" : "alert-danger") mt-3">
+                                        @_updateMessage
+                                    </div>
+                                }
+                                }
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="card">
+                            <div class="card-body text-center text-muted">
+                                <p>Select a book from the list on the left to edit metadata.</p>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+</div>
+
+@* Image Modal *@
+@* Bulk Mark Dialog *@
+@if (_showBulkMarkDialog)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Bulk Mark Authors as Complete</h5>
+                    <button type="button" class="btn-close" @onclick="() => _showBulkMarkDialog = false" disabled="@_isBulkMarking"></button>
+                </div>
+                <div class="modal-body">
+                    <p>This will mark ALL books for all authors (alphabetically) up to and including the author you specify.</p>
+                    <div class="mb-3">
+                        <label class="form-label">Author name (e.g., "Lindmark" or "Lindgren")</label>
+                        <input type="text" class="form-control" @bind="_bulkMarkAuthorName" @bind:event="oninput"
+                               placeholder="Enter author surname..." disabled="@_isBulkMarking" />
+                    </div>
+                    @if (!string.IsNullOrEmpty(_bulkMarkAuthorName) && _authors != null)
+                    {
+                        var sortedAuthors = _authors.OrderBy(a => a.Title ?? "").ToList();
+                        var matchingAuthors = sortedAuthors
+                            .Where(a => a.Title?.Contains(_bulkMarkAuthorName, StringComparison.OrdinalIgnoreCase) ?? false)
+                            .Take(10)
+                            .ToList();
+
+                        @if (matchingAuthors.Any())
+                        {
+                            <div class="mb-3">
+                                <label class="form-label">Matching authors (click to select):</label>
+                                <div class="list-group">
+                                    @foreach (var author in matchingAuthors)
+                                    {
+                                        var authorIndex = sortedAuthors.IndexOf(author);
+                                        var authorTitle = author.Title ?? "";
+                                        <button type="button" class="list-group-item list-group-item-action"
+                                                @onclick="() => _bulkMarkAuthorName = authorTitle">
+                                            @author.Title
+                                            <span class="badge bg-secondary float-end">@(authorIndex + 1) of @sortedAuthors.Count</span>
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        var selectedAuthor = sortedAuthors.FirstOrDefault(a =>
+                            string.Equals(a.Title, _bulkMarkAuthorName, StringComparison.OrdinalIgnoreCase));
+                        if (selectedAuthor != null)
+                        {
+                            var idx = sortedAuthors.IndexOf(selectedAuthor);
+                            <div class="alert alert-warning">
+                                <strong>Warning:</strong> This will mark all books for <strong>@(idx + 1)</strong> authors
+                                (from "@(sortedAuthors.First().Title)" to "@selectedAuthor.Title") as completed.
+                            </div>
+                        }
+                    }
+                    @if (!string.IsNullOrEmpty(_bulkMarkProgress))
+                    {
+                        <div class="alert alert-info">
+                            @_bulkMarkProgress
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => _showBulkMarkDialog = false" disabled="@_isBulkMarking">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-warning" @onclick="BulkMarkAuthorsAsCompleteAsync"
+                            disabled="@(_isBulkMarking || string.IsNullOrWhiteSpace(_bulkMarkAuthorName))">
+                        @if (_isBulkMarking)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                            <span>Processing...</span>
+                        }
+                        else
+                        {
+                            <span>Mark All Complete</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showImageModal && !string.IsNullOrEmpty(_modalImageUrl ?? _bookImageLargeBase64 ?? _bookImageBase64))
+{
+    <div class="image-modal-backdrop" @onclick="HideImageModal">
+        <img src="@(_modalImageUrl ?? _bookImageLargeBase64 ?? _bookImageBase64)" alt="@_selectedBook?.Title" class="image-modal-content" />
+    </div>
+}
+
+@if (_contextMenuResult != null)
+{
+    <div class="result-context-menu-backdrop"
+         @onclick="CloseResultContextMenu"
+         @oncontextmenu="CloseResultContextMenu"
+         @oncontextmenu:preventDefault="true">
+        <div class="result-context-menu"
+             style="left: @(_contextMenuX)px; top: @(_contextMenuY)px;"
+             @onclick:stopPropagation="true"
+             @oncontextmenu:stopPropagation="true"
+             @oncontextmenu:preventDefault="true">
+            <button type="button" class="result-context-menu-item" @onclick="UseResultFromContextMenu">
+                Use this result
+            </button>
+            @if (!string.IsNullOrEmpty(_contextMenuResult.ImageUrl))
+            {
+                <button type="button" class="result-context-menu-item" @onclick="ShowImageFromContextMenu">
+                    Show large image
+                </button>
+            }
+            @if (!string.IsNullOrEmpty(_contextMenuResult.Url))
+            {
+                <button type="button" class="result-context-menu-item" @onclick="OpenUrlFromContextMenu">
+                    Open source URL
+                </button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    // Get PlexService from AppState
+    private PlexService PlexService => AppState.PlexService;
+    private string? _lastLibraryKey;
+
+    // Authors
+    private List<PlexMetadata>? _authors;
+    private PlexMetadata? _selectedAuthor;
+    private string? _lastSelectedAuthorKey; // Remember which author was selected
+    private string _authorFilter = "";
+    private bool _hideCompletedAuthors = true;
+    private bool _isRefreshingAuthors;
+    private bool _isCheckingMissingAuthors;
+    private (int total, int missing)? _missingAuthorsStats;
+    private bool _isLoadingMissingGenres;
+    private bool _isLoadingMissingDescriptions;
+    private bool _isFlatSearch;
+    private string? _flatSearchLabel;
+
+    // Lock all fields
+    private bool _isLockingFields;
+    private int _lockProgress;
+    private int _lockTotal;
+
+    // Bulk mark authors as completed
+    private bool _showBulkMarkDialog;
+    private string _bulkMarkAuthorName = "";
+    private bool _isBulkMarking;
+    private string? _bulkMarkProgress;
+
+    // Books
+    private List<PlexMetadata>? _books;
+    private PlexMetadata? _selectedBook;
+    private string _bookFilter = "";
+    private bool _hideCompletedBooks = true;
+
+    // Search
+    private string _storytelQuery = "";
+    private string _searchSource = "audible"; // "storytel" or "audible"
+    private const string SearchSourcePrefKey = "metadata_search_source";
+    private List<StorytelSearchResult>? _storytelResults;
+    private StorytelSearchResult? _selectedStorytelResult;
+    private bool _isSearching;
+    private string? _storytelDebug;
+    private bool _skipStorytelSelection;
+
+    // Audio preview
+    private List<PlexMetadata>? _bookTracks;
+    private string? _currentTrackUrl;
+    private bool _isLoadingTracks;
+    private string? _bookImageBase64;
+    private string? _bookImageLargeBase64;
+    private bool _showImageModal;
+    private string? _modalImageUrl;
+    private string _selectedImageSource = "plex"; // "plex" or URL of selected search result
+    private string? _selectedImageUrl; // URL of selected search result image (null means keep Plex image)
+
+    // Editable metadata fields
+    private List<string> _newGenres = new();
+    private string _editNarrators = "";
+    private string _editAuthors = "";
+    private string _editPublisher = "";
+    private string _editCollection = "";
+    private string _editTitle = "";
+    private string _editDescription = "";
+    private int _editYear;
+    private bool _isFetchingYear;
+
+    // Checkboxes for what to update
+    private bool _updateNarrators;
+    private bool _updateAuthors;
+    private bool _updatePublisher;
+    private bool _updateCollection;
+    private bool _updateTitle;
+    private bool _updateDescription;
+    private bool _updateYear;
+
+    private bool _isUpdating;
+    private string? _updateMessage;
+    private bool _updateSuccess;
+
+    private IEnumerable<PlexMetadata> FilteredAuthors
+    {
+        get
+        {
+            if (_authors == null) return Enumerable.Empty<PlexMetadata>();
+
+            var filtered = _authors
+                .Where(a => string.IsNullOrEmpty(_authorFilter) ||
+                            (a.Title?.Contains(_authorFilter, StringComparison.OrdinalIgnoreCase) ?? false));
+
+            if (_hideCompletedAuthors)
+            {
+                filtered = filtered.Where(a => !CompletedBooksService.IsAuthorFullyCompleted(a.RatingKey ?? ""));
+            }
+
+            return filtered.OrderBy(a => a.Title);
+        }
+    }
+
+    private IEnumerable<PlexMetadata> FilteredBooks
+    {
+        get
+        {
+            if (_books == null || _selectedAuthor == null) return Enumerable.Empty<PlexMetadata>();
+
+            var authorKey = _selectedAuthor.RatingKey ?? "";
+            var filtered = _books
+                .Where(b => string.IsNullOrEmpty(_bookFilter) ||
+                            (b.Title?.Contains(_bookFilter, StringComparison.OrdinalIgnoreCase) ?? false));
+
+            if (_hideCompletedBooks)
+            {
+                filtered = filtered.Where(b => !CompletedBooksService.IsBookCompleted(authorKey, b.RatingKey ?? ""));
+            }
+
+            // Sort by release date (oldest first), then alphabetically by title
+            return filtered
+                .OrderBy(b => b.OriginallyAvailableAt ?? "9999-99-99")
+                .ThenBy(b => b.Title);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _searchSource = Market.GetSource(SearchSourcePrefKey);
+
+        // Initialize CompletedBooksService
+        await CompletedBooksService.InitializeAsync();
+
+        // Subscribe to state changes
+        AppState.OnStateChanged += OnAppStateChanged;
+
+        // Load authors if library is already selected
+        await LoadAuthorsIfNeeded();
+
+        // Warm the genre catalogue, so a source's genres already map to Plex's spelling when it answers
+        _ = Genres.GetAllAsync();
+    }
+
+    private void OnAppStateChanged()
+    {
+        InvokeAsync(async () =>
+        {
+            await LoadAuthorsIfNeeded();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadAuthorsIfNeeded()
+    {
+        var currentLibraryKey = AppState.SelectedLibrary?.Key;
+        if (currentLibraryKey != null && currentLibraryKey != _lastLibraryKey)
+        {
+            _lastLibraryKey = currentLibraryKey;
+            // Another library may mean another country, with its own source.
+            _searchSource = Market.GetSource(SearchSourcePrefKey);
+
+            // Set current library on CompletedBooksService so it tracks per library
+            CompletedBooksService.CurrentLibraryKey = currentLibraryKey;
+            CompletedBooksService.CurrentLibraryName = AppState.SelectedLibrary?.Title;
+
+            _authors = await PlexService.GetAuthorsAsync(currentLibraryKey);
+            _selectedAuthor = null;
+            _books = null;
+            _selectedBook = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task TryConnectNetworkShareAsync()
+    {
+        // First, open Finder/Explorer to let user authenticate
+        CompletedBooksService.OpenAppDataFolderInExplorer();
+
+        // Wait a moment for the share to mount
+        await Task.Delay(2000);
+
+        // Then try to reconnect
+        if (await CompletedBooksService.TryReconnectAsync())
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshAuthorsAsync()
+    {
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (libraryKey == null) return;
+
+        _isRefreshingAuthors = true;
+        StateHasChanged();
+
+        _authors = await PlexService.GetAuthorsAsync(libraryKey);
+        _selectedAuthor = null;
+        _books = null;
+        _selectedBook = null;
+
+        _isRefreshingAuthors = false;
+        StateHasChanged();
+    }
+
+    private async Task LockAllFieldsInLibrary()
+    {
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        var libraryName = AppState.SelectedLibrary?.Title ?? "this library";
+        if (libraryKey == null) return;
+
+        _isLockingFields = true;
+        _lockProgress = 0;
+        _lockTotal = 0;
+        StateHasChanged();
+
+        try
+        {
+            var progress = new Progress<(int current, int total)>(p =>
+            {
+                _lockProgress = p.current;
+                _lockTotal = p.total;
+                InvokeAsync(StateHasChanged);
+            });
+
+            var (success, failed) = await PlexService.LockAllFieldsInLibraryAsync(libraryKey, progress);
+
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            if (page != null)
+            {
+                await page.DisplayAlert("Lock Fields",
+                    $"Locked metadata fields on {success} books in {libraryName}." +
+                    (failed > 0 ? $"\n{failed} books failed." : ""),
+                    "OK");
+            }
+        }
+        catch (Exception ex)
+        {
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            if (page != null)
+                await page.DisplayAlert("Error", $"Failed to lock fields: {ex.Message}", "OK");
+        }
+        finally
+        {
+            _isLockingFields = false;
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        AppState.OnStateChanged -= OnAppStateChanged;
+    }
+
+    private async Task CheckMissingAuthorsAsync()
+    {
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (libraryKey == null) return;
+
+        _isCheckingMissingAuthors = true;
+        StateHasChanged();
+
+        try
+        {
+            var (total, missing, _) = await PlexService.GetBooksWithoutAuthorsAsync(libraryKey);
+            _missingAuthorsStats = (total, missing);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"CheckMissingAuthorsAsync error: {ex.Message}");
+        }
+
+        _isCheckingMissingAuthors = false;
+        StateHasChanged();
+    }
+
+    private async Task ShowBooksWithoutGenresAsync()
+    {
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (libraryKey == null) return;
+
+        _isLoadingMissingGenres = true;
+        StateHasChanged();
+
+        try
+        {
+            var booksWithoutGenres = await PlexService.GetBooksWithoutGenresAsync(libraryKey);
+
+            // Build author list from affected books (group by ParentRatingKey)
+            _authors = booksWithoutGenres
+                .Where(b => !string.IsNullOrEmpty(b.ParentRatingKey))
+                .GroupBy(b => b.ParentRatingKey)
+                .Select(g => new PlexMetadata
+                {
+                    RatingKey = g.Key,
+                    Title = g.First().ParentTitle ?? "Unknown Author"
+                })
+                .OrderBy(a => a.Title)
+                .ToList();
+
+            _selectedAuthor = null;
+            _selectedBook = null;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"ShowBooksWithoutGenresAsync error: {ex.Message}");
+        }
+
+        _isLoadingMissingGenres = false;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Books with no description ("summary" in Plex), as ONE FLAT LIST — the author step is skipped
+    /// so they can be stepped through in a single pass. A synthetic author stands in so the existing
+    /// book-list and edit panel render unchanged; _isFlatSearch makes the per-book author show the
+    /// book's own ParentTitle instead of that placeholder.
+    /// </summary>
+    private async Task ShowBooksWithoutDescriptionsAsync()
+    {
+        var libraryKey = AppState.SelectedLibrary?.Key;
+        if (libraryKey == null) return;
+
+        _isLoadingMissingDescriptions = true;
+        StateHasChanged();
+
+        try
+        {
+            var booksWithoutDescriptions = await PlexService.GetBooksWithoutSummaryAsync(libraryKey);
+
+            _books = booksWithoutDescriptions
+                .OrderBy(b => b.ParentTitle)
+                .ThenBy(b => b.Title)
+                .ToList();
+
+            _isFlatSearch = true;
+            _flatSearchLabel = $"Books without description ({_books.Count})";
+            _selectedAuthor = new PlexMetadata { RatingKey = null, Title = _flatSearchLabel };
+            _selectedBook = null;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"ShowBooksWithoutDescriptionsAsync error: {ex.Message}");
+        }
+
+        _isLoadingMissingDescriptions = false;
+        StateHasChanged();
+    }
+
+    /// <summary>Author key/title for a book: its own parent when the list is a flat search.</summary>
+    private string AuthorKeyFor(PlexMetadata? book)
+        => (_isFlatSearch ? book?.ParentRatingKey : _selectedAuthor?.RatingKey) ?? "";
+
+    private string AuthorTitleFor(PlexMetadata? book)
+        => (_isFlatSearch ? book?.ParentTitle : _selectedAuthor?.Title) ?? "";
+
+    /// <summary>
+    /// After a successful update in flat-search mode: remove the book that was just fixed and open
+    /// the next one in the list. Keeps the position rather than jumping to the top, and updates the
+    /// header count. When the list runs out, it returns to the author view.
+    /// </summary>
+    private async Task AdvanceFlatSearchAsync()
+    {
+        if (!_isFlatSearch || _books == null || _selectedBook == null) return;
+
+        // Pick the successor from the DISPLAY order, not from _books: FilteredBooks re-sorts by
+        // release date, so an index into the backing list points at an unrelated book. Decide
+        // before removing, while the current book is still in the list.
+        var displayOrder = FilteredBooks.ToList();
+        var position = displayOrder.FindIndex(b => b.RatingKey == _selectedBook.RatingKey);
+        var next = position >= 0 && position + 1 < displayOrder.Count
+            ? displayOrder[position + 1]
+            : displayOrder.FirstOrDefault(b => b.RatingKey != _selectedBook.RatingKey);
+
+        var backingIndex = _books.FindIndex(b => b.RatingKey == _selectedBook.RatingKey);
+        if (backingIndex < 0) return;
+        _books.RemoveAt(backingIndex);
+
+        if (_books.Count == 0 || next == null)
+        {
+            _isFlatSearch = false;
+            _flatSearchLabel = null;
+            _selectedBook = null;
+            ChangeAuthorAsync();
+            return;
+        }
+
+        _flatSearchLabel = $"Books without description ({_books.Count})";
+        _selectedAuthor = new PlexMetadata { RatingKey = null, Title = _flatSearchLabel };
+
+        await SelectBookAsync(next);
+    }
+
+    private async Task SelectAuthorAsync(PlexMetadata author)
+    {
+        _selectedAuthor = author;
+        _lastSelectedAuthorKey = author.RatingKey; // Remember for scroll restoration
+        _books = await PlexService.GetBooksByAuthorAsync(author.RatingKey!);
+        _selectedBook = null;
+        _storytelResults = null;
+        _selectedStorytelResult = null;
+
+        // Update author book count and clean up stale book IDs
+        if (author.RatingKey != null && _books != null)
+        {
+            var validBookIds = _books.Select(b => b.RatingKey).Where(id => id != null).Cast<string>();
+            CompletedBooksService.CleanupStaleBookIds(author.RatingKey, validBookIds);
+            CompletedBooksService.UpdateAuthorBookCount(author.RatingKey, _books.Count);
+        }
+
+        StateHasChanged();
+
+        // Auto-select first incomplete book
+        var firstBook = FilteredBooks.FirstOrDefault();
+        if (firstBook != null)
+        {
+            await SelectBookAsync(firstBook);
+        }
+    }
+
+    private void MarkAllBooksAsCompleted()
+    {
+        if (_selectedAuthor == null || _books == null) return;
+
+        var authorKey = _selectedAuthor.RatingKey ?? "";
+        var totalBooks = _books.Count;
+        var bookKeys = _books
+            .Select(b => b.RatingKey ?? "")
+            .Where(k => !string.IsNullOrEmpty(k))
+            .ToList();
+
+        // Use batch operation - saves only once at the end
+        CompletedBooksService.MarkBooksAsCompleted(authorKey, bookKeys, totalBooks);
+
+        // Navigate back to author list
+        ChangeAuthor();
+    }
+
+    private void ChangeAuthor()
+    {
+        _isFlatSearch = false;
+        _flatSearchLabel = null;
+        ChangeAuthorAsync();
+    }
+
+    private async void ChangeAuthorAsync(bool selectNextAuthor = false)
+    {
+        PlexMetadata? nextAuthor = null;
+
+        // If requested, find the next author in the filtered list
+        if (selectNextAuthor && _selectedAuthor != null && _authors != null)
+        {
+            var filteredAuthors = FilteredAuthors.ToList();
+            var currentIndex = filteredAuthors.FindIndex(a => a.RatingKey == _selectedAuthor.RatingKey);
+            if (currentIndex >= 0 && currentIndex < filteredAuthors.Count - 1)
+            {
+                nextAuthor = filteredAuthors[currentIndex + 1];
+            }
+            else if (filteredAuthors.Count > 0)
+            {
+                // If current author is not in filtered list (e.g., now hidden), select first
+                nextAuthor = filteredAuthors.FirstOrDefault();
+            }
+        }
+
+        _selectedAuthor = null;
+        _books = null;
+        _selectedBook = null;
+        _storytelResults = null;
+        _selectedStorytelResult = null;
+
+        StateHasChanged();
+
+        // Auto-select next author if found
+        if (nextAuthor != null)
+        {
+            await SelectAuthorAsync(nextAuthor);
+        }
+        else if (_lastSelectedAuthorKey != null)
+        {
+            // Scroll to last selected author after DOM updates
+            await Task.Delay(50);
+            await ScrollToLastSelectedAuthorAsync();
+        }
+    }
+
+    private async Task ScrollToLastSelectedAuthorAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("eval", @"
+                const container = document.getElementById('author-list')?.parentElement;
+                const lastSelected = document.getElementById('last-selected-author');
+                if (container && lastSelected) {
+                    const containerRect = container.getBoundingClientRect();
+                    const elementRect = lastSelected.getBoundingClientRect();
+                    const scrollTop = container.scrollTop + (elementRect.top - containerRect.top) - (containerRect.height / 3);
+                    container.scrollTop = Math.max(0, scrollTop);
+                }
+            ");
+        }
+        catch { /* ignore */ }
+    }
+
+    private async Task SelectBookAsync(PlexMetadata book)
+    {
+        _storytelResults = null;
+        _selectedStorytelResult = null;
+        _skipStorytelSelection = false;
+        // Always use first part if title contains " - " or ":" (likely "Serienamn - Bok 1" or "Titel: Undertitel" format)
+        var title = book.Title ?? "";
+        if (title.Contains(" - "))
+        {
+            title = title.Split(" - ")[0].Trim();
+        }
+        if (title.Contains(":"))
+        {
+            title = title.Split(':')[0].Trim();
+        }
+        _storytelQuery = title;
+        _newGenres = new();
+        _editNarrators = "";
+        _editAuthors = "";
+        _editPublisher = "";
+        _editCollection = "";
+        _editTitle = "";
+        _editDescription = "";
+        _updateNarrators = false;
+        _updateAuthors = false;
+        _updatePublisher = false;
+        _updateCollection = false;
+        _updateTitle = false;
+        _updateDescription = false;
+        _updateMessage = null;
+        _bookTracks = null;
+        _currentTrackUrl = null;
+        _bookImageBase64 = null;
+        _bookImageLargeBase64 = null;
+        _selectedImageSource = "plex";
+        _selectedImageUrl = null;
+
+        // Fetch full book details (children endpoint doesn't include all metadata)
+        if (!string.IsNullOrEmpty(book.RatingKey))
+        {
+            var fullBook = await PlexService.GetBookDetailsAsync(book.RatingKey);
+            _selectedBook = fullBook ?? book;
+
+            // Update the book in the list as well
+            if (fullBook != null && _books != null)
+            {
+                var index = _books.FindIndex(b => b.RatingKey == book.RatingKey);
+                if (index >= 0)
+                {
+                    _books[index] = fullBook;
+                }
+            }
+
+            // Load tracks for audio preview
+            _isLoadingTracks = true;
+            StateHasChanged();
+
+            // Load small image and tracks in parallel (large image loaded on demand)
+            var imageTask = !string.IsNullOrEmpty(_selectedBook.Thumb)
+                ? PlexService.GetImageAsBase64Async(_selectedBook.Thumb, 160, 160)
+                : Task.FromResult<string?>(null);
+            var tracksTask = PlexService.GetBookTracksAsync(book.RatingKey);
+
+            await Task.WhenAll(imageTask, tracksTask);
+
+            _bookImageBase64 = imageTask.Result;
+            _bookTracks = tracksTask.Result;
+            _isLoadingTracks = false;
+        }
+        else
+        {
+            _selectedBook = book;
+        }
+
+        StateHasChanged();
+
+        // Auto-search - will also check for NFO file
+        await SearchStorytelAsync();
+    }
+
+    /// <summary>
+    /// Try to find and load metadata from an existing NFO file (HTML or JSON)
+    /// Uses AudiobookImportService for robust file matching
+    /// Returns a tuple of (StorytelSearchResult if found, debug message)
+    /// </summary>
+    private async Task<(StorytelSearchResult?, string?)> TryLoadFromNfoAsync()
+    {
+        if (_selectedBook == null || _selectedAuthor == null) return ((null, null));
+
+        var nfoFolder = SettingsService.Settings.NfoFolder;
+        if (string.IsNullOrEmpty(nfoFolder))
+        {
+            return ((null, "NFO: No folder configured"));
+        }
+
+        // Get library folder name from settings mapping (LocalFolderPath)
+        var libraryKey = AppState.SelectedLibrary?.Key ?? "";
+        SettingsService.Settings.LibraryMappings.TryGetValue(libraryKey, out var mapping);
+
+        // Extract folder name from LocalFolderPath (e.g., "/Volumes/audiobooks/English" -> "English")
+        string libraryFolderName;
+        if (!string.IsNullOrEmpty(mapping?.LocalFolderPath))
+        {
+            libraryFolderName = Path.GetFileName(mapping.LocalFolderPath.TrimEnd('/'));
+        }
+        else
+        {
+            // Fall back to extracting from Plex library path
+            var libraryPath = AppState.SelectedLibrary?.Location?.FirstOrDefault()?.Path;
+            if (string.IsNullOrEmpty(libraryPath))
+            {
+                return ((null, "NFO: No library path"));
+            }
+            libraryFolderName = Path.GetFileName(libraryPath.TrimEnd('/'));
+        }
+
+        var authorName = _selectedAuthor.Title ?? "";
+        var bookTitle = _selectedBook.Title ?? "";
+
+        try
+        {
+            // Use AudiobookImportService for robust NFO search (supports both HTML and JSON)
+            var nfoData = await PendingBooks.FindNfoByTitleAsync(authorName, bookTitle);
+
+            if (nfoData == null)
+            {
+                return ((null, $"NFO not found for '{authorName}' - '{bookTitle}' in {libraryFolderName}"));
+            }
+
+            // Convert NfoMetadata to StorytelSearchResult
+            var result = new StorytelSearchResult
+            {
+                Title = nfoData.Title ?? "",
+                Authors = nfoData.Author ?? "",
+                Narrators = nfoData.Narrator ?? "",
+                Description = TextCleanupService.CleanDescription(nfoData.Review ?? nfoData.Description),
+                Publisher = nfoData.Publisher ?? "",
+                Categories = nfoData.Genres ?? new List<string>(),
+                Series = nfoData.Series,
+                SeriesOrder = nfoData.SeriesNumber,
+                Collection = nfoData.Collection,
+                IsFromNfo = true  // Flag to identify NFO results
+            };
+
+            var debugInfo = $"NFO loaded from: {nfoData.FilePath}\n" +
+                           $"Title: {nfoData.Title}\n" +
+                           $"Author: {nfoData.Author}\n" +
+                           $"Narrator: {nfoData.Narrator}\n" +
+                           $"Series: {nfoData.Series}\n" +
+                           $"Collection: {nfoData.Collection}\n" +
+                           $"SeriesNumber: {nfoData.SeriesNumber}";
+            return ((result, debugInfo));
+        }
+        catch (Exception ex)
+        {
+            return ((null, $"NFO error: {ex.Message}"));
+        }
+    }
+
+    private void PlayFirstTrackAsync()
+    {
+        var firstTrack = _bookTracks?.FirstOrDefault();
+        if (firstTrack == null) return;
+
+        var partKey = firstTrack.Media?.FirstOrDefault()?.Part?.FirstOrDefault()?.Key;
+        if (string.IsNullOrEmpty(partKey)) return;
+
+        var container = firstTrack.Media?.FirstOrDefault()?.Container ?? "mp3";
+        var plexBaseUrl = PlexService.GetBaseUrl();
+        var token = PlexService.Token ?? "";
+
+        // Use streaming proxy instead of base64
+        _currentTrackUrl = AudioServer.GetPlexStreamUrl(plexBaseUrl, partKey, token, container);
+        StateHasChanged();
+    }
+
+    private void SelectStorytelResult(StorytelSearchResult result)
+    {
+        _selectedStorytelResult = result;
+
+        // Get existing genres from Plex (case-insensitive comparison)
+        var existingGenres = _selectedBook?.Genre?
+            .Select(g => g.tag?.ToLowerInvariant())
+            .Where(g => g != null)
+            .ToHashSet() ?? new HashSet<string?>();
+
+        // The source's genres the book does not have yet are the starting chips, in Plex's spelling
+        // when Plex already has the genre, so "deckare" never becomes a second "Deckare"
+        _newGenres = result.Categories
+            .Where(c => !existingGenres.Contains(c.ToLowerInvariant()))
+            .Select(c => Genres.FindExact(c) ?? CapitalizeFirstLetter(c))
+            .Distinct(StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        _editNarrators = result.Narrators ?? "";
+        _editAuthors = result.Authors ?? "";
+        _editPublisher = result.Publisher ?? "";
+        _editDescription = TextCleanupService.CleanDescription(result.Description);
+
+        // For NFO results, use values directly without modification
+        if (result.IsFromNfo)
+        {
+            _editTitle = result.Title ?? "";
+            _editCollection = result.Collection ?? "";
+        }
+        else
+        {
+            // Build title as "Titel - Serie #nummer" if series info is available (for Storytel/Audible)
+            var baseTitle = result.Title ?? "";
+            if (!string.IsNullOrEmpty(result.Series) && result.SeriesOrder.HasValue)
+            {
+                _editTitle = $"{baseTitle} - {result.Series} {result.SeriesOrder}";
+            }
+            else if (!string.IsNullOrEmpty(result.Series))
+            {
+                _editTitle = $"{baseTitle} - {result.Series}";
+            }
+            else
+            {
+                _editTitle = baseTitle;
+            }
+
+            // Build series/collection as "Author - SeriesName"
+            if (!string.IsNullOrEmpty(result.Series))
+            {
+                var authorPart = result.Authors ?? _selectedAuthor?.Title ?? "";
+                _editCollection = !string.IsNullOrEmpty(authorPart)
+                    ? $"{authorPart} - {result.Series}"
+                    : result.Series;
+            }
+            else
+            {
+                _editCollection = "";
+            }
+        }
+
+        // Get existing Plex values for comparison
+        var plexNarrators = string.Join(", ", _selectedBook?.Style?.Select(s => s.tag) ?? Array.Empty<string?>());
+        var plexAuthors = GetPlexAuthors() ?? "";  // Writer field in Plex
+        var plexPublisher = _selectedBook?.Studio ?? "";
+        var plexDescription = _selectedBook?.Summary ?? "";
+        var plexTitle = _selectedBook?.Title ?? "";
+        var plexCollections = string.Join(", ", _selectedBook?.Collection?.Select(c => c.tag) ?? Array.Empty<string?>());
+
+        // Only check boxes if Storytel value differs from Plex value
+        _updateNarrators = !string.IsNullOrWhiteSpace(_editNarrators) &&
+                          !string.Equals(_editNarrators.Trim(), plexNarrators.Trim(), StringComparison.OrdinalIgnoreCase);
+        _updateAuthors = !string.IsNullOrWhiteSpace(_editAuthors) &&
+                        !string.Equals(_editAuthors.Trim(), plexAuthors.Trim(), StringComparison.OrdinalIgnoreCase);
+        _updatePublisher = !string.IsNullOrWhiteSpace(_editPublisher) &&
+                          !string.Equals(_editPublisher.Trim(), plexPublisher.Trim(), StringComparison.OrdinalIgnoreCase);
+        _updateDescription = !string.IsNullOrWhiteSpace(_editDescription) &&
+                            string.IsNullOrWhiteSpace(plexDescription);
+        _updateTitle = !string.IsNullOrWhiteSpace(_editTitle) &&
+                      string.IsNullOrWhiteSpace(plexTitle);
+        _updateCollection = !string.IsNullOrWhiteSpace(_editCollection) &&
+                           !plexCollections.Contains(_editCollection, StringComparison.OrdinalIgnoreCase);
+
+        // Fetch original publication year from Open Library (in background)
+        _ = FetchOriginalYearAsync(result.Title, result.Authors);
+    }
+
+    /// <summary>
+    /// Fetch the original publication year from Open Library.
+    /// </summary>
+    private async Task FetchOriginalYearAsync(string? title, string? author)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return;
+
+        _isFetchingYear = true;
+        StateHasChanged();
+
+        try
+        {
+            int? foundYear = null;
+
+            // Get Plex's year up front - it doubles as an upper bound for the lookup, since an
+            // original cannot have been published after the edition Plex holds.
+            var plexYear = 0;
+            if (!string.IsNullOrEmpty(_selectedBook?.OriginallyAvailableAt) && _selectedBook.OriginallyAvailableAt.Length >= 4)
+            {
+                int.TryParse(_selectedBook.OriginallyAvailableAt[..4], out plexYear);
+            }
+
+            var original = await OriginalYearService.ResolveAsync(title, author, plexYear > 0 ? plexYear : null);
+            if (original != null)
+            {
+                foundYear = original.Year;
+                Console.WriteLine($"Original year: {foundYear} ({OriginalYearService.LastDebugMessage})");
+            }
+
+            if (foundYear.HasValue)
+            {
+                _editYear = foundYear.Value;
+
+                // Only check box if year differs from Plex
+                _updateYear = _editYear > 0 && _editYear != plexYear;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"FetchOriginalYearAsync error: {ex.Message}");
+        }
+
+        _isFetchingYear = false;
+        StateHasChanged();
+    }
+
+    private void ClearStorytelSelection()
+    {
+        _selectedStorytelResult = null;
+        _skipStorytelSelection = false;
+        _newGenres = new();
+        _editNarrators = "";
+        _editAuthors = "";
+        _editPublisher = "";
+        _editCollection = "";
+        _editTitle = "";
+        _editDescription = "";
+        _editYear = 0;
+        _updateNarrators = false;
+        _updateAuthors = false;
+        _updatePublisher = false;
+        _updateCollection = false;
+        _updateTitle = false;
+        _updateDescription = false;
+        _updateYear = false;
+    }
+
+    private void SkipStorytelSelection()
+    {
+        _skipStorytelSelection = true;
+    }
+
+    private string GetGoogleSearchUrl()
+    {
+        if (_selectedBook == null) return "";
+
+        var author = _selectedBook.Writer?.FirstOrDefault()?.Tag ?? "";
+        var title = _selectedBook.Title ?? "";
+
+        // Check library language - use "ljudbok" for Swedish, "audiobook" for others
+        var audioTerm = AppState.SelectedLibrary?.Language?.StartsWith("sv", StringComparison.OrdinalIgnoreCase) == true
+            ? "ljudbok"
+            : "audiobook";
+
+        var query = $"{author} {title} {audioTerm}".Trim();
+        return $"https://www.google.com/search?q={Uri.EscapeDataString(query)}";
+    }
+
+    private async Task OpenGoogleSearchAsync()
+    {
+        var url = GetGoogleSearchUrl();
+        if (!string.IsNullOrEmpty(url))
+        {
+            await Launcher.OpenAsync(url);
+        }
+    }
+
+    private StorytelSearchResult? _contextMenuResult;
+    private double _contextMenuX;
+    private double _contextMenuY;
+
+    private readonly Dictionary<string, (int W, int H)> _resultImageSizes = new();
+
+    private async Task MeasureResultImagesAsync()
+    {
+        if (_storytelResults == null) return;
+        var urls = _storytelResults
+            .Where(r => !string.IsNullOrEmpty(r.ImageUrl))
+            .Select(r => r.ImageUrl!)
+            .Distinct()
+            .Where(u => !_resultImageSizes.ContainsKey(u))
+            .ToList();
+        if (urls.Count == 0) return;
+
+        foreach (var url in urls)
+        {
+            try
+            {
+                var size = await JSRuntime.InvokeAsync<int[]>("measureImage", url);
+                if (size != null && size.Length == 2 && size[0] > 0)
+                {
+                    _resultImageSizes[url] = (size[0], size[1]);
+                    StateHasChanged();
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void ShowResultContextMenu(MouseEventArgs e, StorytelSearchResult result)
+    {
+        _contextMenuResult = result;
+        _contextMenuX = e.ClientX;
+        _contextMenuY = e.ClientY;
+    }
+
+    private void CloseResultContextMenu()
+    {
+        _contextMenuResult = null;
+    }
+
+    private void UseResultFromContextMenu()
+    {
+        var result = _contextMenuResult;
+        _contextMenuResult = null;
+        if (result != null)
+        {
+            SelectStorytelResult(result);
+        }
+    }
+
+    private void ShowImageFromContextMenu()
+    {
+        var imageUrl = _contextMenuResult?.ImageUrl;
+        _contextMenuResult = null;
+        if (!string.IsNullOrEmpty(imageUrl))
+        {
+            ShowImageModal(imageUrl);
+        }
+    }
+
+    private async Task OpenUrlFromContextMenu()
+    {
+        var url = _contextMenuResult?.Url;
+        _contextMenuResult = null;
+        if (!string.IsNullOrEmpty(url))
+        {
+            await Launcher.OpenAsync(url);
+        }
+    }
+
+    /// <summary>The genres the book has in Plex now, which the genre field does not suggest again.</summary>
+    private IEnumerable<string> PlexGenres =>
+        _selectedBook?.Genre?.Select(g => g.tag).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!)
+        ?? Enumerable.Empty<string>();
+
+    private bool HasChanges()
+    {
+        return _newGenres.Any(g => !string.IsNullOrWhiteSpace(g)) ||
+               (_updateNarrators && !string.IsNullOrWhiteSpace(_editNarrators)) ||
+               (_updateAuthors && !string.IsNullOrWhiteSpace(_editAuthors)) ||
+               (_updatePublisher && !string.IsNullOrWhiteSpace(_editPublisher)) ||
+               (_updateCollection && !string.IsNullOrWhiteSpace(_editCollection)) ||
+               (_updateTitle && !string.IsNullOrWhiteSpace(_editTitle)) ||
+               (_updateDescription && !string.IsNullOrWhiteSpace(_editDescription)) ||
+               (_updateYear && _editYear > 0);
+    }
+
+    private string? GetPlexAuthors()
+    {
+        // Use ParentTitle (artist in music library = author in audiobook library)
+        if (!string.IsNullOrEmpty(_selectedBook?.ParentTitle))
+            return _selectedBook.ParentTitle;
+
+        return null;
+    }
+
+    private static string NormalizeDescription(string description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+            return description;
+
+        // Replace Windows line endings with Unix
+        var text = description.Replace("\r\n", "\n").Replace("\r", "\n");
+
+        // Replace multiple consecutive newlines (blank lines) with single newline
+        while (text.Contains("\n\n"))
+        {
+            text = text.Replace("\n\n", "\n");
+        }
+
+        return text.Trim();
+    }
+
+    private async Task HandleSearchKeyPress(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SearchStorytelAsync();
+        }
+    }
+
+    private async Task SearchStorytelAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_storytelQuery)) return;
+
+        _isSearching = true;
+        _storytelResults = null;
+        _selectedStorytelResult = null;
+        _storytelDebug = "Searching...";
+        _resultImageSizes.Clear();
+        StateHasChanged();
+
+        // First check for existing NFO file
+        var (nfoResult, nfoDebug) = await TryLoadFromNfoAsync();
+        if (!string.IsNullOrEmpty(nfoDebug))
+        {
+            _storytelDebug = nfoDebug;
+            StateHasChanged();
+        }
+
+        try
+        {
+            List<StorytelSearchResult> searchResults;
+
+            if (_searchSource == "audible")
+            {
+                // Search Audible and convert results to StorytelSearchResult format
+                var audibleResults = await AudibleService.SearchAsync(_storytelQuery, _selectedAuthor?.Title ?? "");
+                searchResults = audibleResults.Select(a => new StorytelSearchResult
+                {
+                    Title = a.Title,
+                    Authors = string.Join(", ", a.Authors),
+                    Narrators = string.Join(", ", a.Narrators),
+                    Categories = a.Categories?.ToList() ?? new List<string>(),
+                    Description = a.Summary,
+                    Publisher = a.Publisher,
+                    Series = a.Series,
+                    AllSeries = a.AllSeries,
+                    SeriesOrder = a.SeriesOrder,
+                    ImageUrl = a.ImageUrl,
+                    Url = a.ProductUrl
+                }).ToList();
+                _storytelDebug = $"Found {searchResults.Count} results from Audible";
+            }
+            else
+            {
+                searchResults = await StorytelService.SearchAsync(_storytelQuery);
+                _storytelDebug = StorytelService.LastDebugMessage;
+            }
+
+            // If we have an NFO result, prepend it to the search results
+            if (nfoResult != null)
+            {
+                _storytelResults = new List<StorytelSearchResult> { nfoResult };
+                _storytelResults.AddRange(searchResults);
+                _storytelDebug = $"NFO found + {searchResults.Count} search results";
+            }
+            else
+            {
+                _storytelResults = searchResults;
+            }
+        }
+        catch (Exception ex)
+        {
+            _storytelDebug = $"Search error: {ex.Message}";
+            // If search failed but we have NFO, still show it
+            if (nfoResult != null)
+            {
+                _storytelResults = new List<StorytelSearchResult> { nfoResult };
+                _storytelDebug = "NFO found (search failed)";
+            }
+        }
+
+        _isSearching = false;
+        StateHasChanged();
+
+        _ = MeasureResultImagesAsync();
+
+        // Scroll to best match after render
+        if (_storytelResults?.Count > 0 && GetBestStorytelMatch() != null)
+        {
+            await Task.Delay(100); // Wait for DOM to update
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("eval", @"
+                    const container = document.getElementById('storytel-results');
+                    const bestMatch = document.getElementById('best-match');
+                    if (container && bestMatch) {
+                        container.scrollTop = bestMatch.offsetTop - container.offsetTop;
+                    }
+                ");
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    private void OnSearchSourceChanged()
+    {
+        Market.SaveSource(SearchSourcePrefKey, _searchSource);
+    }
+
+    private string GetSearchUrl()
+    {
+        return _searchSource == "audible"
+            ? AudibleService.GetSearchUrl(_storytelQuery)
+            : StorytelService.GetSearchUrl(_storytelQuery);
+    }
+
+    private async Task MarkAsCompletedAsync()
+    {
+        if (_selectedBook?.RatingKey != null && _selectedAuthor?.RatingKey != null && _books != null)
+        {
+            CompletedBooksService.MarkBookAsCompleted(_selectedAuthor.RatingKey, _selectedBook.RatingKey, _books.Count);
+
+            // Find next book without genre in display order, starting after current book
+            var displayOrder = FilteredBooks.ToList();
+            var currentIndex = displayOrder.FindIndex(b => b.RatingKey == _selectedBook.RatingKey);
+            var booksAfter = currentIndex >= 0 ? displayOrder.Skip(currentIndex + 1) : displayOrder;
+            var nextWithoutGenre = booksAfter.FirstOrDefault(b => b.Genre == null || b.Genre.Length == 0)
+                ?? displayOrder.FirstOrDefault(b => b.RatingKey != _selectedBook.RatingKey && (b.Genre == null || b.Genre.Length == 0));
+
+            if (nextWithoutGenre != null)
+            {
+                await SelectBookAsync(nextWithoutGenre);
+            }
+            else
+            {
+                // No more books missing genres, switch to next author
+                ChangeAuthorAsync(selectNextAuthor: true);
+            }
+
+            StateHasChanged();
+        }
+    }
+
+    private void MarkAsIncomplete()
+    {
+        if (_selectedBook?.RatingKey != null && _selectedAuthor?.RatingKey != null)
+        {
+            CompletedBooksService.MarkBookAsIncomplete(_selectedAuthor.RatingKey, _selectedBook.RatingKey);
+            StateHasChanged();
+        }
+    }
+
+    private async Task<bool> UpdateMetadataAsync()
+    {
+        if (_selectedBook?.RatingKey == null) return false;
+        if (!HasChanges()) return false;
+
+        _isUpdating = true;
+        _updateMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            // Only include fields that are checked for update
+            List<string>? newGenresToAdd = null;
+            // Plex's own spelling for a genre it knows; only a brand-new genre gets a capital first letter
+            var selectedGenresList = _newGenres
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .Select(g => Genres.FindExact(g.Trim()) ?? CapitalizeFirstLetter(g.Trim()))
+                .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
+            if (selectedGenresList.Count > 0)
+            {
+                newGenresToAdd = selectedGenresList;
+            }
+
+            // Get existing genres from Plex book
+            var existingGenres = _selectedBook.Genre?
+                .Select(g => g.tag)
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .Cast<string>()
+                .ToList();
+
+            List<string>? narratorList = null;
+            if (_updateNarrators && !string.IsNullOrWhiteSpace(_editNarrators))
+            {
+                narratorList = _editNarrators.Split(',').Select(n => n.Trim()).Where(n => !string.IsNullOrEmpty(n)).ToList();
+            }
+
+            // Note: Author (artist) cannot be changed via API - it's the parent level in Plex
+
+            string? publisher = null;
+            if (_updatePublisher && !string.IsNullOrWhiteSpace(_editPublisher))
+            {
+                publisher = _editPublisher.Trim();
+            }
+
+            List<string>? collectionList = null;
+            if (_updateCollection && !string.IsNullOrWhiteSpace(_editCollection))
+            {
+                collectionList = _editCollection.Split(',').Select(c => c.Trim()).Where(c => !string.IsNullOrEmpty(c)).ToList();
+            }
+
+            string? description = null;
+            if (_updateDescription && !string.IsNullOrWhiteSpace(_editDescription))
+            {
+                // Normalize line breaks: replace multiple blank lines with single line break
+                description = NormalizeDescription(_editDescription);
+            }
+
+            string? title = null;
+            if (_updateTitle && !string.IsNullOrWhiteSpace(_editTitle))
+            {
+                title = _editTitle.Trim();
+            }
+
+            int? year = null;
+            if (_updateYear && _editYear > 0)
+            {
+                year = _editYear;
+            }
+
+            List<string>? authorList = null;
+            if (_updateAuthors && !string.IsNullOrWhiteSpace(_editAuthors))
+            {
+                authorList = _editAuthors.Split(',').Select(a => a.Trim()).Where(a => !string.IsNullOrEmpty(a)).ToList();
+            }
+
+            var success = await PlexService.UpdateBookMetadataAsync(
+                _selectedBook.RatingKey,
+                newGenres: newGenresToAdd,
+                existingGenres: existingGenres,
+                narrators: narratorList,
+                publisher: publisher,
+                summary: description,
+                title: title,
+                collections: collectionList,
+                originalYear: year,
+                authors: authorList,
+                // The book keeps its date while the year stays; a new year starts on 1 January.
+                releaseDate: _selectedBook.OriginallyAvailableAt
+            );
+
+            _updateSuccess = success;
+            _updateMessage = success ? "Metadata updated!" : "Could not update metadata.";
+
+            if (success)
+            {
+                // Update local data so the list reflects changes immediately
+                if (newGenresToAdd != null || existingGenres != null)
+                {
+                    var allGenres = new List<string>();
+                    if (existingGenres != null) allGenres.AddRange(existingGenres);
+                    if (newGenresToAdd != null) allGenres.AddRange(newGenresToAdd);
+                    _selectedBook.Genre = allGenres
+                        .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                        .Select(g => new PlxBookCompanion.Models.Tag { tag = g })
+                        .ToArray();
+                }
+                if (title != null)
+                {
+                    _selectedBook.Title = title;
+                }
+
+                // Clear the edit fields and checkboxes after successful update
+                _newGenres = new();
+                _editNarrators = "";
+                _editAuthors = "";
+                _editPublisher = "";
+                _editCollection = "";
+                _editTitle = "";
+                _editDescription = "";
+                _updateNarrators = false;
+                _updateAuthors = false;
+                _updatePublisher = false;
+                _updateCollection = false;
+                _updateTitle = false;
+                _updateDescription = false;
+                _editYear = 0;
+                _updateYear = false;
+
+                // Flat search ("Missing descriptions"): the book no longer belongs in the list, so
+                // drop it and open the next one. That turns the list into a queue you work through
+                // instead of having to click back after every save.
+                await AdvanceFlatSearchAsync();
+            }
+
+            _isUpdating = false;
+            return success;
+        }
+        catch (Exception ex)
+        {
+            _updateSuccess = false;
+            _updateMessage = $"Error: {ex.Message}";
+            _isUpdating = false;
+            return false;
+        }
+    }
+
+    private async Task UpdateAndMarkCompleteAsync()
+    {
+        var hasMetadataChanges = HasChanges();
+        var hasCoverChange = _selectedImageSource == "search" && !string.IsNullOrEmpty(_selectedImageUrl);
+
+        if (hasMetadataChanges || hasCoverChange)
+        {
+            _isUpdating = true;
+            StateHasChanged();
+
+            // Update metadata if there are changes
+            if (hasMetadataChanges)
+            {
+                await UpdateMetadataAsync();
+            }
+            else
+            {
+                _updateSuccess = true;
+            }
+
+            // Update cover if a different image source is selected
+            if (_updateSuccess && hasCoverChange && _selectedBook?.RatingKey != null)
+            {
+                var coverSuccess = await PlexService.UpdatePosterFromUrlAsync(_selectedBook.RatingKey, _selectedImageUrl!);
+                if (!coverSuccess)
+                {
+                    _updateMessage = (_updateMessage ?? "") + " (Cover update failed)";
+                }
+                else if (!hasMetadataChanges)
+                {
+                    _updateMessage = "Cover updated!";
+                }
+                else
+                {
+                    _updateMessage = (_updateMessage ?? "") + " + cover updated";
+                }
+            }
+
+            _isUpdating = false;
+            StateHasChanged();
+
+            if (_updateSuccess)
+            {
+                await MarkAsCompletedAsync();
+            }
+        }
+        else
+        {
+            await MarkAsCompletedAsync();
+        }
+    }
+
+    private StorytelSearchResult? GetBestStorytelMatch()
+    {
+        if (_storytelResults == null || _storytelResults.Count == 0 || _selectedBook == null)
+            return null;
+
+        var bookTitle = _selectedBook.Title?.ToLowerInvariant() ?? "";
+        var authorName = _selectedAuthor?.Title?.ToLowerInvariant() ?? "";
+
+        // Extract author's last name (required for match)
+        var authorParts = authorName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var authorLastName = authorParts.Length > 0 ? authorParts[^1] : ""; // Last part
+
+        // Score each result based on title and author match
+        var scored = _storytelResults.Select(result =>
+        {
+            var score = 0;
+            var hasAuthorMatch = false;
+            var resultTitle = result.Title?.ToLowerInvariant() ?? "";
+            var resultAuthors = result.Authors?.ToLowerInvariant() ?? "";
+
+            // Check author match first - last name MUST match (if author is known)
+            var hasAuthor = !string.IsNullOrEmpty(authorLastName) && authorLastName.Length > 2;
+            if (hasAuthor)
+            {
+                if (resultAuthors.Contains(authorLastName))
+                {
+                    hasAuthorMatch = true;
+                    // Full name match = 100 points
+                    if (resultAuthors.Contains(authorName))
+                        score += 100;
+                    else
+                        score += 60; // Just last name match
+                }
+            }
+            else
+            {
+                // No author info available, skip author requirement
+                hasAuthorMatch = true;
+            }
+
+            // Only score title if author matches (or author unknown)
+            if (hasAuthorMatch)
+            {
+                // Exact title match = 100 points
+                if (resultTitle == bookTitle)
+                    score += 100;
+                // Title contains book title = 50 points
+                else if (resultTitle.Contains(bookTitle) || bookTitle.Contains(resultTitle))
+                    score += 50;
+                // Title starts with same word = 20 points
+                else if (resultTitle.Split(' ').FirstOrDefault() == bookTitle.Split(' ').FirstOrDefault())
+                    score += 20;
+            }
+
+            return new { Result = result, Score = score, HasAuthorMatch = hasAuthorMatch };
+        })
+        .Where(x => x.HasAuthorMatch) // Only consider results with author match
+        .OrderByDescending(x => x.Score)
+        .ToList();
+
+        // Return best match only if author matched
+        var best = scored.FirstOrDefault();
+        return best?.Result;
+    }
+
+    private (int completed, int total) GetAuthorStats()
+    {
+        return CompletedBooksService.GetAuthorStats(_selectedAuthor?.RatingKey ?? "");
+    }
+
+    private async Task ShowImageModal()
+    {
+        _modalImageUrl = null; // Use default Plex image
+        _showImageModal = true;
+        StateHasChanged();
+
+        // Load large image on demand if not already loaded
+        if (_bookImageLargeBase64 == null && !string.IsNullOrEmpty(_selectedBook?.Thumb))
+        {
+            _bookImageLargeBase64 = await PlexService.GetImageAsBase64Async(_selectedBook.Thumb, 800, 800);
+            StateHasChanged();
+        }
+    }
+
+    private async Task ShowImageModalWithSource(string? imageUrl, string source)
+    {
+        _modalImageUrl = imageUrl;
+        _showImageModal = true;
+        StateHasChanged();
+
+        // If showing Plex image, load large version
+        if (source == "plex" && _bookImageLargeBase64 == null && !string.IsNullOrEmpty(_selectedBook?.Thumb))
+        {
+            _bookImageLargeBase64 = await PlexService.GetImageAsBase64Async(_selectedBook.Thumb, 800, 800);
+            _modalImageUrl = _bookImageLargeBase64;
+            StateHasChanged();
+        }
+    }
+
+    private void HideImageModal()
+    {
+        _showImageModal = false;
+        _modalImageUrl = null;
+    }
+
+    private async Task ShowPlexImageModal()
+    {
+        await ShowImageModalWithSource(_bookImageLargeBase64 ?? _bookImageBase64, "plex");
+    }
+
+    private void ShowSearchImageModal()
+    {
+        _modalImageUrl = _selectedStorytelResult?.ImageUrl;
+        _showImageModal = true;
+    }
+
+    private void ShowImageModal(string url)
+    {
+        _modalImageUrl = url;
+        _showImageModal = true;
+    }
+
+    private void SelectPlexImage()
+    {
+        _selectedImageSource = "plex";
+        _selectedImageUrl = null;
+    }
+
+    private void SelectSearchImage()
+    {
+        _selectedImageSource = "search";
+        _selectedImageUrl = _selectedStorytelResult?.ImageUrl;
+    }
+
+    private void SelectSearchResultImage(string url)
+    {
+        _selectedImageSource = "search";
+        _selectedImageUrl = url;
+    }
+
+    private static string CapitalizeFirstLetter(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return input;
+        return char.ToUpper(input[0]) + input[1..].ToLower();
+    }
+
+    /// <summary>
+    /// Mark all books for all authors (alphabetically sorted) up to and including the specified author.
+    /// </summary>
+    private async Task BulkMarkAuthorsAsCompleteAsync()
+    {
+        if (_authors == null || string.IsNullOrWhiteSpace(_bulkMarkAuthorName)) return;
+
+        _isBulkMarking = true;
+        _bulkMarkProgress = "Starting...";
+        StateHasChanged();
+
+        try
+        {
+            // Sort authors alphabetically
+            var sortedAuthors = _authors.OrderBy(a => a.Title ?? "").ToList();
+
+            // Find the target author (exact match, case insensitive)
+            var targetAuthor = sortedAuthors.FirstOrDefault(a =>
+                string.Equals(a.Title, _bulkMarkAuthorName, StringComparison.OrdinalIgnoreCase));
+
+            if (targetAuthor == null)
+            {
+                _bulkMarkProgress = $"Author '{_bulkMarkAuthorName}' not found. Please enter exact name.";
+                return;
+            }
+
+            var targetIndex = sortedAuthors.IndexOf(targetAuthor);
+            var authorsToMark = sortedAuthors.Take(targetIndex + 1).ToList();
+
+            var totalAuthors = authorsToMark.Count;
+            var totalBooksMarked = 0;
+
+            for (int i = 0; i < authorsToMark.Count; i++)
+            {
+                var author = authorsToMark[i];
+                _bulkMarkProgress = $"Processing {i + 1}/{totalAuthors}: {author.Title}...";
+                StateHasChanged();
+                await Task.Delay(1); // Allow UI to update
+
+                // Fetch books for this author
+                var authorKey = author.RatingKey ?? "";
+                if (string.IsNullOrEmpty(authorKey)) continue;
+
+                var books = await PlexService.GetBooksByAuthorAsync(authorKey);
+                if (books == null || books.Count == 0) continue;
+
+                // Mark all books as completed
+                var bookKeys = books
+                    .Select(b => b.RatingKey ?? "")
+                    .Where(k => !string.IsNullOrEmpty(k))
+                    .ToList();
+
+                if (bookKeys.Count > 0)
+                {
+                    CompletedBooksService.MarkBooksAsCompleted(authorKey, bookKeys, books.Count);
+                    totalBooksMarked += bookKeys.Count;
+                }
+            }
+
+            _bulkMarkProgress = $"Done! Marked {totalBooksMarked} books from {totalAuthors} authors as complete.";
+            StateHasChanged();
+
+            // Wait a moment so user can see the result
+            await Task.Delay(2000);
+
+            // Close dialog and refresh
+            _showBulkMarkDialog = false;
+            _bulkMarkAuthorName = "";
+            _bulkMarkProgress = null;
+        }
+        catch (Exception ex)
+        {
+            _bulkMarkProgress = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            _isBulkMarking = false;
+            StateHasChanged();
+        }
+    }
+
+}

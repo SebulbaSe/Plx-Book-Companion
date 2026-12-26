@@ -1,0 +1,220 @@
+@inject AppStateService AppState
+
+<div class="login-container">
+    <div class="login-card">
+        <div class="login-header">
+            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="plex-icon">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.91 11.672a.375.375 0 010 .656l-5.603 3.113a.375.375 0 01-.557-.328V8.887c0-.286.307-.466.557-.327l5.603 3.112z" />
+            </svg>
+            <h4>Log in with Plex</h4>
+        </div>
+
+        <div class="login-body">
+            @if (_pinResponse == null)
+            {
+                <p class="login-description">Click below to log in with your Plex account.</p>
+                <button class="btn btn-plex btn-lg w-100" @onclick="StartLoginAsync" disabled="@_isLoading">
+                    @if (_isLoading)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2"></span>
+                    }
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" class="me-2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+                    </svg>
+                    Log in with Plex
+                </button>
+            }
+            else
+            {
+                <p class="login-description">Click below to open the Plex login:</p>
+                <button class="btn btn-plex btn-lg w-100 mb-3" @onclick="OpenPlexLoginAsync">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" class="me-2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                    </svg>
+                    Open Plex Login
+                </button>
+                <div class="pin-code">
+                    <span class="pin-label">Code:</span>
+                    <span class="pin-value">@_pinResponse.code</span>
+                </div>
+                <div class="waiting-status">
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                    Waiting for authentication...
+                </div>
+                <button class="btn btn-outline-secondary btn-sm mt-3" @onclick="CancelLogin">Cancel</button>
+            }
+
+            @if (!string.IsNullOrEmpty(_errorMessage))
+            {
+                <div class="alert alert-danger mt-3">@_errorMessage</div>
+            }
+        </div>
+    </div>
+</div>
+
+<style>
+    .login-container {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100%;
+        padding: 2rem;
+    }
+
+    .login-card {
+        background: var(--surface);
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        max-width: 400px;
+        width: 100%;
+        overflow: hidden;
+    }
+
+    .login-header {
+        background: linear-gradient(135deg, var(--surface-light) 0%, var(--surface) 100%);
+        padding: 2rem;
+        text-align: center;
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .login-header .plex-icon {
+        color: var(--plex-orange);
+        margin-bottom: 1rem;
+    }
+
+    .login-header h4 {
+        color: var(--text-primary);
+        margin: 0;
+    }
+
+    .login-body {
+        padding: 2rem;
+        text-align: center;
+    }
+
+    .login-description {
+        color: var(--text-secondary);
+        margin-bottom: 1.5rem;
+    }
+
+    .btn-plex {
+        background: linear-gradient(135deg, var(--plex-orange) 0%, #cc8800 100%);
+        border: none;
+        color: white;
+        font-weight: 600;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        transition: all 0.2s ease;
+    }
+
+    .btn-plex:hover {
+        background: linear-gradient(135deg, #f5b000 0%, var(--plex-orange) 100%);
+        color: white;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(229, 160, 13, 0.3);
+    }
+
+    .btn-plex:disabled {
+        opacity: 0.6;
+        transform: none;
+    }
+
+    .pin-code {
+        background: var(--surface-light);
+        border-radius: 8px;
+        padding: 1rem;
+        margin: 1rem 0;
+    }
+
+    .pin-label {
+        color: var(--text-muted);
+        margin-right: 0.5rem;
+    }
+
+    .pin-value {
+        font-size: 1.5rem;
+        font-weight: bold;
+        color: var(--plex-orange);
+        letter-spacing: 0.2em;
+    }
+
+    .waiting-status {
+        color: var(--text-secondary);
+        font-size: 0.9rem;
+    }
+</style>
+
+@code {
+    private PlexPinResponse? _pinResponse;
+    private System.Threading.Timer? _authCheckTimer;
+    private bool _isLoading;
+    private string? _errorMessage;
+
+    private async Task StartLoginAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+        StateHasChanged();
+
+        _pinResponse = await AppState.RequestPinAsync();
+
+        if (_pinResponse != null)
+        {
+            // Start polling for authentication
+            _authCheckTimer = new System.Threading.Timer(async _ =>
+            {
+                var result = await AppState.CheckPinAuthAsync(_pinResponse.id);
+                if (result.IsSuccess)
+                {
+                    _authCheckTimer?.Dispose();
+                    _pinResponse = null;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        }
+        else
+        {
+            _errorMessage = "Could not create PIN. Please try again.";
+        }
+
+        _isLoading = false;
+        StateHasChanged();
+    }
+
+    private void CancelLogin()
+    {
+        _authCheckTimer?.Dispose();
+        _pinResponse = null;
+        StateHasChanged();
+    }
+
+    private void OpenPlexLoginAsync()
+    {
+        if (_pinResponse != null)
+        {
+            var url = $"https://plex.tv/link/?pin={_pinResponse.code}";
+#if MACCATALYST
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "open",
+                Arguments = url,
+                UseShellExecute = false
+            });
+#elif WINDOWS
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+#else
+            _ = Launcher.OpenAsync(url);
+#endif
+        }
+    }
+
+    public void Dispose()
+    {
+        _authCheckTimer?.Dispose();
+    }
+}

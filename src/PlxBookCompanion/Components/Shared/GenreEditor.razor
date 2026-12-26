@@ -1,0 +1,202 @@
+@inject GenreCatalogService Catalog
+
+@* Chip-style genre input with autocomplete against the genres Plex already knows. Suggestions appear
+   after MinChars characters and match anywhere in the name, best match first and pre-highlighted, so
+   Enter takes it straight away. A brand-new genre is still one keystroke away: comma adds exactly what
+   was typed, and so does Enter once Escape has closed the list (or when nothing matches). *@
+
+<style>
+    .ge-wrap { position: relative; }
+    .ge-container {
+        display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.5rem; min-height: 38px; align-items: center;
+        background: var(--background, #16213e); border: 1px solid var(--border-color, #2d3a4f); border-radius: 0.25rem;
+    }
+    .ge-chip {
+        display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.2rem 0.5rem;
+        background: var(--primary, #e5a00d); color: #000; border-radius: 4px; font-size: 0.8rem; font-weight: 500;
+    }
+    .ge-remove { background: none; border: none; color: #000; font-size: 1rem; line-height: 1; padding: 0; margin-left: 0.15rem; cursor: pointer; opacity: 0.7; }
+    .ge-remove:hover { opacity: 1; }
+    .ge-input { flex: 1; min-width: 80px; border: none; background: transparent; color: var(--text-primary, #e5e5e5); outline: none; font-size: 0.85rem; padding: 0.2rem; }
+    .ge-input::placeholder { color: var(--text-muted, #8b949e); }
+    .ge-dropdown {
+        position: absolute; left: 0; right: 0; top: 100%; z-index: 1060; margin-top: 2px; max-height: 220px; overflow-y: auto;
+        background: var(--surface-light, #1f2a44); border: 1px solid var(--border-color, #2d3a4f); border-radius: 0.25rem; box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+    }
+    .ge-item { padding: 0.35rem 0.6rem; font-size: 0.85rem; color: var(--text-primary, #e5e5e5); cursor: pointer; }
+    .ge-item.active, .ge-item:hover { background: var(--primary, #e5a00d); color: #000; }
+    .ge-item mark { background: transparent; color: inherit; font-weight: 700; padding: 0; }
+</style>
+
+<div class="ge-wrap">
+    <div class="ge-container">
+        @foreach (var genre in Genres)
+        {
+            <span class="ge-chip">
+                @genre
+                <button type="button" class="ge-remove" @onclick="() => Remove(genre)" @onclick:stopPropagation="true" tabindex="-1" aria-label="Remove @genre">×</button>
+            </span>
+        }
+        <input type="text" class="ge-input" value="@_text" @oninput="OnInput" @onkeydown="OnKeyDown" @onfocus="RefreshSuggestions" @onblur="OnBlur"
+               tabindex="@TabIndex" placeholder="@(Genres.Count == 0 ? "Add genre..." : "+")" autocomplete="off" />
+    </div>
+    @if (_suggestions.Count > 0)
+    {
+        <div class="ge-dropdown" role="listbox">
+            @for (var i = 0; i < _suggestions.Count; i++)
+            {
+                var index = i;
+                var item = _suggestions[i];
+                var at = item.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
+                <div class="ge-item @(index == _highlight ? "active" : "")" role="option"
+                     @onmousedown:preventDefault="true" @onclick="() => Add(item)">
+                    @if (at >= 0)
+                    {
+                        @(item[..at])<mark>@(item[at..(at + _query.Length)])</mark>@(item[(at + _query.Length)..])
+                    }
+                    else
+                    {
+                        @item
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The book's genres. Owned by the parent and edited in place.</summary>
+    [Parameter, EditorRequired] public List<string> Genres { get; set; } = new();
+    [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>Genres the book already has outside this list, so they are not suggested again.</summary>
+    [Parameter] public IEnumerable<string>? Exclude { get; set; }
+    [Parameter] public int TabIndex { get; set; }
+    [Parameter] public int MinChars { get; set; } = 3;
+    [Parameter] public int MaxSuggestions { get; set; } = 8;
+
+    private string _text = "";
+    private string _query = "";
+    private List<string> _suggestions = new();
+    private int _highlight = -1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Warm the catalogue so the first keystrokes already have something to match against
+        if (Catalog.Cached.Count == 0)
+        {
+            await Catalog.GetAllAsync();
+            RefreshSuggestions();
+        }
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? "";
+
+        // A comma completes the genre(s) before it — also covers pasting "Crime, Thriller, Suspense"
+        if (value.Contains(','))
+        {
+            var parts = value.Split(',');
+            var changed = false;
+            foreach (var part in parts.Take(parts.Length - 1))
+                changed |= AddCore(part);
+            _text = parts[^1].TrimStart();
+            if (changed) await OnChanged.InvokeAsync();
+        }
+        else
+        {
+            _text = value;
+        }
+
+        RefreshSuggestions();
+    }
+
+    private void RefreshSuggestions()
+    {
+        _query = _text.Trim();
+        _suggestions = _query.Length >= MinChars
+            ? Catalog.Suggest(_query, Exclude is null ? Genres : Genres.Concat(Exclude), MaxSuggestions).ToList()
+            : new List<string>();
+        // The best match is pre-highlighted so Enter takes it without arrowing down first
+        _highlight = _suggestions.Count > 0 ? 0 : -1;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                if (_suggestions.Count > 0) _highlight = (_highlight + 1) % _suggestions.Count;
+                break;
+            case "ArrowUp":
+                if (_suggestions.Count > 0) _highlight = _highlight <= 0 ? _suggestions.Count - 1 : _highlight - 1;
+                break;
+            case "Escape":
+                CloseSuggestions();
+                break;
+            case "Enter":
+                if (_highlight >= 0 && _highlight < _suggestions.Count)
+                    await Add(_suggestions[_highlight]);
+                else
+                    await AddTyped();
+                break;
+            case "Backspace":
+                if (string.IsNullOrEmpty(_text) && Genres.Count > 0)
+                {
+                    Genres.RemoveAt(Genres.Count - 1);
+                    await OnChanged.InvokeAsync();
+                }
+                break;
+        }
+    }
+
+    private async Task AddTyped()
+    {
+        var changed = false;
+        foreach (var part in _text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            changed |= AddCore(part);
+        _text = "";
+        CloseSuggestions();
+        if (changed) await OnChanged.InvokeAsync();
+    }
+
+    private async Task Add(string genre)
+    {
+        var changed = AddCore(genre);
+        _text = "";
+        CloseSuggestions();
+        if (changed) await OnChanged.InvokeAsync();
+    }
+
+    private bool AddCore(string genre)
+    {
+        genre = genre.Trim();
+        if (genre.Length == 0 || Genres.Contains(genre, StringComparer.CurrentCultureIgnoreCase))
+            return false;
+
+        // Prefer Plex's spelling when the typed text equals a known genre, else add it as typed
+        var resolved = Catalog.FindExact(genre) ?? genre;
+        Genres.Add(resolved);
+        Catalog.Remember(resolved);
+        return true;
+    }
+
+    private async Task Remove(string genre)
+    {
+        if (Genres.Remove(genre))
+            await OnChanged.InvokeAsync();
+    }
+
+    private void OnBlur()
+    {
+        // Mousedown on a suggestion is prevented so the input keeps focus; a real blur closes the list
+        CloseSuggestions();
+    }
+
+    private void CloseSuggestions()
+    {
+        _suggestions = new List<string>();
+        _highlight = -1;
+        _query = "";
+    }
+}

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PlxBookCompanion/PlxBookCompanion.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PlxBookCompanion.Tests/PlxBookCompanion.Tests.csproj" />
+  </Folder>
+</Solution>

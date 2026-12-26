@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The app's MAUI-free rule files, compiled in as they stand: a plain net11.0 test project
+         cannot reference the app itself. -->
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\BookMarkets.cs" Link="Linked\BookMarkets.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\MergedGenres.cs" Link="Linked\MergedGenres.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\MoveFollowUps.cs" Link="Linked\MoveFollowUps.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\NobelLaureates.cs" Link="Linked\NobelLaureates.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\ReleaseDates.cs" Link="Linked\ReleaseDates.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\SeriesTitles.cs" Link="Linked\SeriesTitles.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\ZipContents.cs" Link="Linked\ZipContents.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Services\TextCleanupService.cs" Link="Linked\TextCleanupService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <PackageReference Include="FluentAssertions" Version="7.2.2" />
+  </ItemGroup>
+
+</Project>

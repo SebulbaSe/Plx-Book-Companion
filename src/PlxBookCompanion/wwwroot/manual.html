@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PlxBook Companion - User Manual</title>
+    <style>
+        :root {
+            --bg-dark: #0d0f14;
+            --surface: #1a1d29;
+            --surface-light: #242836;
+            --border: #2d3a4f;
+            --primary: #e5a00d;
+            --primary-dark: #cc8800;
+            --text-primary: #e5e5e5;
+            --text-secondary: #a0a0a0;
+            --text-muted: #6c757d;
+            --success: #28a745;
+            --warning: #ffc107;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* Header */
+        .header {
+            text-align: center;
+            padding: 3rem 0;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 3rem;
+        }
+
+        .logo {
+            width: 120px;
+            height: 120px;
+            margin-bottom: 1.5rem;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .header .tagline {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+        }
+
+        /* Sections */
+        .section {
+            background: var(--surface);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            padding: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        .section h2 {
+            color: var(--primary);
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .section h3 {
+            color: var(--text-primary);
+            font-size: 1.1rem;
+            margin: 1.5rem 0 0.75rem 0;
+        }
+
+        .section p {
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .section ul, .section ol {
+            color: var(--text-secondary);
+            margin-left: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .section li {
+            margin-bottom: 0.5rem;
+        }
+
+        /* Workflow steps */
+        .workflow {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .workflow-step {
+            display: flex;
+            gap: 1rem;
+            align-items: flex-start;
+            padding: 1rem;
+            background: var(--surface-light);
+            border-radius: 8px;
+            border-left: 4px solid var(--primary);
+        }
+
+        .step-number {
+            flex-shrink: 0;
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .step-content h4 {
+            color: var(--text-primary);
+            margin-bottom: 0.25rem;
+        }
+
+        .step-content p {
+            color: var(--text-secondary);
+            margin: 0;
+            font-size: 0.95rem;
+        }
+
+        /* Folder descriptions */
+        .folder-grid {
+            display: grid;
+            gap: 1rem;
+        }
+
+        .folder-item {
+            display: flex;
+            gap: 1rem;
+            padding: 1rem;
+            background: var(--surface-light);
+            border-radius: 8px;
+        }
+
+        .folder-icon {
+            flex-shrink: 0;
+            width: 48px;
+            height: 48px;
+            background: rgba(229, 160, 13, 0.15);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .folder-icon svg {
+            width: 24px;
+            height: 24px;
+            fill: var(--primary);
+        }
+
+        .folder-info h4 {
+            color: var(--text-primary);
+            margin-bottom: 0.25rem;
+        }
+
+        .folder-info p {
+            color: var(--text-secondary);
+            margin: 0;
+            font-size: 0.9rem;
+        }
+
+        .folder-info code {
+            background: var(--bg-dark);
+            padding: 0.15rem 0.4rem;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            color: var(--primary);
+        }
+
+        /* Tips */
+        .tip {
+            background: rgba(229, 160, 13, 0.1);
+            border: 1px solid rgba(229, 160, 13, 0.3);
+            border-radius: 8px;
+            padding: 1rem;
+            margin: 1rem 0;
+        }
+
+        .tip-header {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: var(--primary);
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+        }
+
+        .tip p {
+            margin: 0;
+            color: var(--text-secondary);
+        }
+
+        /* Tabs description */
+        .tab-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .tab-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.75rem 1rem;
+            background: var(--surface-light);
+            border-radius: 8px;
+        }
+
+        .tab-name {
+            min-width: 140px;
+            color: var(--primary);
+            font-weight: 500;
+        }
+
+        .tab-desc {
+            color: var(--text-secondary);
+        }
+
+        /* Footer */
+        .footer {
+            text-align: center;
+            padding: 2rem 0;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            border-top: 1px solid var(--border);
+            margin-top: 2rem;
+        }
+
+        /* Requirements */
+        .requirements {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .requirement {
+            background: var(--surface-light);
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .requirement .check {
+            color: var(--success);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <svg class="logo" viewBox="0 0 456 456" xmlns="http://www.w3.org/2000/svg">
+                <rect x="0" y="0" width="456" height="456" fill="#1F1F1F" rx="80" ry="80"/>
+                <g transform="translate(78, 78) scale(1.56)">
+                    <path d="M22 25.5h48L116 94l-46 68.5H22L68.5 94z" fill="#EBAF00"/>
+                    <path d="M131.8 81.5L108 46l14-20.5h48z" fill="#EBAF00"/>
+                    <path d="M131.5 105c10.979 17.625 25.52 38.875 38.5 49.5-11.149 13.635-34.323 32.278-62.5-14z" fill="#EBAF00"/>
+                </g>
+                <g transform="translate(320, 320)">
+                    <circle cx="50" cy="50" r="60" fill="#1F1F1F"/>
+                    <path d="M 20,50 A 30,30 0 1,1 50,20" fill="none" stroke="#EBAF00" stroke-width="10" stroke-linecap="round"/>
+                    <polygon points="50,5 65,25 35,25" fill="#EBAF00"/>
+                </g>
+            </svg>
+            <h1>PlxBook Companion</h1>
+            <p class="tagline">Audiobook Metadata Manager for Plex</p>
+        </header>
+
+        <!-- Introduction -->
+        <section class="section">
+            <h2>What is PlxBook Companion?</h2>
+            <p>
+                PlxBook Companion is a desktop application that helps you prepare and organize audiobooks for your Plex server.
+                It streamlines the process of adding metadata (title, author, narrator, description, genres) to your
+                audiobook files before importing them into Plex.
+            </p>
+            <p>
+                The app fetches metadata from <strong>Audible</strong> and <strong>Storytel</strong>, allowing you to
+                enrich your audiobook library with accurate information, cover art, and proper organization.
+            </p>
+        </section>
+
+        <!-- Requirements -->
+        <section class="section">
+            <h2>Requirements</h2>
+            <div class="requirements">
+                <div class="requirement">
+                    <span class="check">&#10003;</span>
+                    <span>Windows 10 or later</span>
+                </div>
+                <div class="requirement">
+                    <span class="check">&#10003;</span>
+                    <span>WebView2 Runtime</span>
+                </div>
+                <div class="requirement">
+                    <span class="check">&#10003;</span>
+                    <span>Plex Media Server</span>
+                </div>
+            </div>
+            <div class="tip">
+                <div class="tip-header">
+                    <span>&#128161;</span> Note
+                </div>
+                <p>WebView2 is usually pre-installed on Windows 10/11. If the app doesn't start, download it from Microsoft.</p>
+            </div>
+        </section>
+
+        <!-- Getting Started -->
+        <section class="section">
+            <h2>Getting Started</h2>
+            <p>When you first launch PlxBook Companion, you'll need to configure a few things:</p>
+
+            <h3>1. Connect to Plex</h3>
+            <p>Click the Plex icon in the header to sign in with your Plex account. This allows the app to access your libraries and update metadata.</p>
+
+            <h3>2. Configure Settings</h3>
+            <p>Go to the <strong>Settings</strong> tab and set up your folder paths (see Folder Configuration below).</p>
+
+            <h3>3. Map Your Libraries</h3>
+            <p>In Settings, map each Plex audiobook library to its corresponding local folder path on your computer.</p>
+        </section>
+
+        <!-- Folder Configuration -->
+        <section class="section">
+            <h2>Folder Configuration</h2>
+            <p>The app uses four main folders to organize your audiobook workflow:</p>
+
+            <div class="folder-grid">
+                <div class="folder-item">
+                    <div class="folder-icon">
+                        <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                    </div>
+                    <div class="folder-info">
+                        <h4>Download Folder</h4>
+                        <p>Where your downloaded audiobook files are stored. This is the starting point - browse this folder to find books to prepare.</p>
+                        <p><code>Example: /Users/you/Downloads/Audiobooks</code></p>
+                    </div>
+                </div>
+
+                <div class="folder-item">
+                    <div class="folder-icon">
+                        <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                    </div>
+                    <div class="folder-info">
+                        <h4>Ready Folder</h4>
+                        <p>Staging area for prepared audiobooks. After adding metadata, books are moved here awaiting transfer to Plex.</p>
+                        <p><code>Example: /Users/you/Audiobooks/Ready</code></p>
+                    </div>
+                </div>
+
+                <div class="folder-item">
+                    <div class="folder-icon">
+                        <svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z"/></svg>
+                    </div>
+                    <div class="folder-info">
+                        <h4>NFO Folder</h4>
+                        <p>Storage for NFO metadata files created by the app. Each NFO is an HTML file containing JSON metadata that you can view in a browser. This info is used to update Plex with metadata that isn't stored in the audio files (narrator, publisher, series, etc.).</p>
+                        <p><code>Example: /Users/you/Audiobooks/NFO</code></p>
+                    </div>
+                </div>
+
+                <div class="folder-item">
+                    <div class="folder-icon">
+                        <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14h-2V9h-2V7h4v10z"/></svg>
+                    </div>
+                    <div class="folder-info">
+                        <h4>App Data Folder</h4>
+                        <p>Where the app stores its own data, such as the list of completed books and sync information.</p>
+                        <p><code>Example: /Users/you/Audiobooks/AppData</code></p>
+                    </div>
+                </div>
+            </div>
+
+            <h3>Plex Library Folder Mappings</h3>
+            <p>
+                For each Plex audiobook library, specify the local folder path where those audiobooks are stored.
+                This allows the app to move prepared books directly to the correct library folder.
+            </p>
+        </section>
+
+        <!-- Workflow -->
+        <section class="section">
+            <h2>Typical Workflow</h2>
+            <div class="workflow">
+                <div class="workflow-step">
+                    <div class="step-number">1</div>
+                    <div class="step-content">
+                        <h4>Prepare Book</h4>
+                        <p>Browse your Download folder, select an audiobook, and search Audible/Storytel for metadata. Edit title, author, narrator, genres, and description. Save the metadata to the audio files.</p>
+                    </div>
+                </div>
+
+                <div class="workflow-step">
+                    <div class="step-number">2</div>
+                    <div class="step-content">
+                        <h4>Move Book</h4>
+                        <p>Move prepared audiobooks from the Ready folder to your Plex library. The app handles folder structure and naming automatically.</p>
+                    </div>
+                </div>
+
+                <div class="workflow-step">
+                    <div class="step-number">3</div>
+                    <div class="step-content">
+                        <h4>Update Metadata</h4>
+                        <p>For books already in Plex, use the Update Metadata tab to fetch and apply metadata from Audible/Storytel. Update genres, descriptions, and other fields directly in Plex.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Prepare Book Details -->
+        <section class="section">
+            <h2>Prepare Book - Detailed Guide</h2>
+            <p>The Prepare Book tab is where you process new audiobooks before adding them to Plex.</p>
+
+            <h3>File Organization Tools</h3>
+            <div class="folder-grid">
+                <div class="folder-item">
+                    <div class="folder-icon">
+                        <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+                    </div>
+                    <div class="folder-info">
+                        <h4>Flatten CD Folders</h4>
+                        <p>Moves all audio files from CD1, CD2, Disc1, etc. subfolders into the main book folder and removes the empty CD folders. Useful when audiobooks are split across multiple disc folders.</p>
+                    </div>
+                </div>
+                <div class="folder-item">
+                    <div class="folder-icon">
+                        <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                    </div>
+                    <div class="folder-info">
+                        <h4>Move Files to Subfolders</h4>
+                        <p>Creates an "Author - Title" subfolder and moves all files into it. Use this when audio files are loose in the download folder without a proper book folder.</p>
+                    </div>
+                </div>
+            </div>
+
+            <h3>Metadata Workflow</h3>
+            <ol>
+                <li><strong>Select a book folder</strong> - Browse to your audiobook in the Download folder</li>
+                <li><strong>Search metadata</strong> - Search Audible or Storytel for the book</li>
+                <li><strong>Select match</strong> - Choose the correct search result</li>
+                <li><strong>Edit fields</strong> - Adjust title, author, narrator, genres, description as needed</li>
+                <li><strong>Save metadata</strong> - Writes ID3 tags to audio files and creates an NFO file</li>
+                <li><strong>Move to Ready</strong> - Moves the prepared book to the Ready folder</li>
+            </ol>
+        </section>
+
+        <!-- Move Book Details -->
+        <section class="section">
+            <h2>Move Book - Detailed Guide</h2>
+            <p>The library is chosen at the top of the menu, and every page follows it. In Move Book you can list the books of that library or all of them; a book that belongs to another library switches to it when you select it.</p>
+            <p>The Move Book tab transfers prepared audiobooks from the Ready folder to your Plex library.</p>
+
+            <h3>What Happens When You Move a Book</h3>
+            <ol>
+                <li><strong>File transfer</strong> - All audio files are moved to the selected Plex library folder</li>
+                <li><strong>Folder structure</strong> - Creates proper "Author/Book Title" folder hierarchy</li>
+                <li><strong>Library scan</strong> - Triggers a Plex library scan for the new content</li>
+                <li><strong>Metadata update</strong> - Applies metadata from the NFO file to Plex (narrator, publisher, series, genres, description)</li>
+                <li><strong>Mark complete</strong> - The book is marked as processed to avoid duplicates</li>
+            </ol>
+
+            <div class="tip">
+                <div class="tip-header">
+                    <span>&#128161;</span> Important
+                </div>
+                <p>The NFO file contains metadata that cannot be stored in audio file tags (like narrator and series info). This data is automatically applied to Plex after the library scan completes.</p>
+            </div>
+        </section>
+
+        <!-- Update Metadata Details -->
+        <section class="section">
+            <h2>Update Metadata - Detailed Guide</h2>
+            <p>Use this tab to update metadata for books that are already in your Plex library.</p>
+
+            <h3>Features</h3>
+            <ul>
+                <li><strong>Browse Plex library</strong> - See all audiobooks currently in Plex</li>
+                <li><strong>Search metadata</strong> - Find matching books on Audible/Storytel</li>
+                <li><strong>Compare values</strong> - See current Plex values vs. new values side by side</li>
+                <li><strong>Selective update</strong> - Choose which fields to update (genres, description, narrator, etc.)</li>
+                <li><strong>Direct Plex update</strong> - Changes are applied directly to your Plex server</li>
+            </ul>
+        </section>
+
+        <!-- App Tabs Overview -->
+        <section class="section">
+            <h2>Application Tabs Overview</h2>
+            <div class="tab-list">
+                <div class="tab-item">
+                    <span class="tab-name">Prepare Book</span>
+                    <span class="tab-desc">Browse downloads, add metadata, organize files, and prepare audiobooks</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">Move Book</span>
+                    <span class="tab-desc">Transfer to Plex library with automatic scan and metadata update</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">Update Metadata</span>
+                    <span class="tab-desc">Update metadata for books already in your Plex library</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">Single-Track Books</span>
+                    <span class="tab-desc">Find and split large single-file audiobooks into chapters</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">Settings</span>
+                    <span class="tab-desc">Configure folder paths and library mappings</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">About</span>
+                    <span class="tab-desc">App information and user manual</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tips -->
+        <section class="section">
+            <h2>Tips & Tricks</h2>
+            <ul>
+                <li><strong>Audible vs Storytel:</strong> Audible generally has better English metadata, while Storytel is great for Nordic languages (Swedish, Norwegian, Danish).</li>
+                <li><strong>Books in other languages:</strong> The searches use the Audible store and the Storytel country that fit the language of the selected Plex library. The language is shown under the library name. If it is wrong, change it in Plex, or choose a country under Settings.</li>
+                <li><strong>NFO Files:</strong> The app creates NFO files (HTML with embedded JSON) that store metadata for updating Plex. You can open these files in a browser to view the book info.</li>
+                <li><strong>Genres:</strong> You can add custom genres manually if the search results don't have the right ones.</li>
+                <li><strong>Cover Art:</strong> The app will download and embed cover art from the selected search result.</li>
+                <li><strong>Completed Books:</strong> The app tracks which books you've processed to avoid duplicating work.</li>
+            </ul>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>PlxBook Companion &copy; 2024 - Audiobook Metadata Manager</p>
+        </footer>
+    </div>
+</body>
+</html>

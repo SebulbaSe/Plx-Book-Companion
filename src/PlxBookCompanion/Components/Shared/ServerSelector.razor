@@ -1,0 +1,219 @@
+@inject AppStateService AppState
+
+<div class="selector-container">
+    @if (AppState.SelectedServer == null)
+    {
+        <!-- Server Selection -->
+        <div class="selector-card">
+            <div class="selector-header">
+                <h5>Select server</h5>
+                <button class="btn btn-outline-secondary btn-sm" @onclick="RefreshServersAsync" disabled="@_isRefreshing">
+                    @if (_isRefreshing)
+                    {
+                        <span class="spinner-border spinner-border-sm"></span>
+                    }
+                    else
+                    {
+                        <span>&#x21bb;</span>
+                    }
+                </button>
+            </div>
+            <div class="selector-body">
+                @if (!string.IsNullOrEmpty(_errorMessage))
+                {
+                    <div class="alert alert-danger mb-3">@_errorMessage</div>
+                }
+
+                @if (AppState.Servers == null)
+                {
+                    <div class="text-center p-3">
+                        <div class="spinner-border"></div>
+                    </div>
+                }
+                else if (AppState.Servers.Count == 0)
+                {
+                    <p class="text-muted text-center">No servers found.</p>
+                }
+                else
+                {
+                    <div class="server-list">
+                        @foreach (var server in AppState.Servers.Where(s => s.owned).GroupBy(s => s.name).Select(g => g.First()))
+                        {
+                            <button class="server-item" @onclick="() => SelectServerAsync(server)">
+                                <div class="server-icon">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+                                    </svg>
+                                </div>
+                                <div class="server-info">
+                                    <strong>@server.name</strong>
+                                    <small>@server.GetUrl()</small>
+                                </div>
+                                <svg class="chevron" xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                                </svg>
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (AppState.SelectedLibrary == null)
+    {
+        <!-- Library Selection -->
+        <div class="selector-card">
+            <div class="selector-header">
+                <h5>Select library on @AppState.SelectedServer.name</h5>
+                <button class="btn btn-outline-secondary btn-sm" @onclick="() => AppState.ClearServerSelection()">Back</button>
+            </div>
+            <div class="selector-body">
+                @if (AppState.Libraries == null)
+                {
+                    <div class="text-center p-3">
+                        <div class="spinner-border"></div>
+                    </div>
+                }
+                else
+                {
+                    <div class="server-list">
+                        @foreach (var lib in AppState.Libraries.Where(l => l.Type == "artist"))
+                        {
+                            <button class="server-item" @onclick="() => SelectLibrary(lib)">
+                                <div class="server-icon">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                    </svg>
+                                </div>
+                                <div class="server-info">
+                                    <strong>@lib.Title</strong>
+                                    <small>Language in Plex: @BookMarkets.LanguageName(lib.Language)</small>
+                                </div>
+                                <svg class="chevron" xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                                </svg>
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .selector-container {
+        display: flex;
+        justify-content: center;
+        padding: 2rem;
+    }
+
+    .selector-card {
+        background: var(--surface);
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        max-width: 500px;
+        width: 100%;
+        overflow: hidden;
+    }
+
+    .selector-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1rem 1.5rem;
+        background: var(--surface-light);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .selector-header h5 {
+        margin: 0;
+        color: var(--text-primary);
+    }
+
+    .selector-body {
+        padding: 1rem;
+    }
+
+    .server-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .server-item {
+        display: flex;
+        align-items: center;
+        padding: 1rem;
+        background: var(--surface-light);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        text-align: left;
+        width: 100%;
+    }
+
+    .server-item:hover {
+        background: var(--surface-lighter);
+        border-color: var(--plex-orange);
+    }
+
+    .server-icon {
+        width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(229, 160, 13, 0.1);
+        border-radius: 8px;
+        margin-right: 1rem;
+        color: var(--plex-orange);
+    }
+
+    .server-info {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .server-info strong {
+        color: var(--text-primary);
+    }
+
+    .server-info small {
+        color: var(--text-muted);
+        font-size: 0.8rem;
+    }
+
+    .server-item .chevron {
+        color: var(--text-muted);
+    }
+</style>
+
+@code {
+    private bool _isRefreshing;
+    private string? _errorMessage;
+
+    private async Task RefreshServersAsync()
+    {
+        _isRefreshing = true;
+        StateHasChanged();
+
+        await AppState.LoadServersAsync();
+
+        _isRefreshing = false;
+        StateHasChanged();
+    }
+
+    private async Task SelectServerAsync(PlexServer server)
+    {
+        _errorMessage = await AppState.SelectServerAsync(server);
+        StateHasChanged();
+    }
+
+    private void SelectLibrary(Models.Directory library)
+    {
+        AppState.SelectLibrary(library);
+    }
+}

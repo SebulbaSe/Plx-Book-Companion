@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>PlxBookCompanion</title>
+    <base href="/" />
+    <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="PlxBookCompanion.styles.css" />
+    <link rel="icon" href="data:,">
+</head>
+
+<body>
+
+    <div class="status-bar-safe-area"></div>
+
+    <div id="app">Loading...</div>
+
+    <div id="blazor-error-ui" data-nosnippet>
+        An unhandled error has occurred.
+        <a href="." class="reload">Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+
+    <script>
+        // Errors go to the app's log file too (ErrorLog.cs); the console is not visible in the app.
+        // After a failed page Blazor takes no more calls, so an error waits in localStorage until it has
+        // been delivered: at once, after Reload, or at the next start.
+        (function () {
+            const key = 'pageErrors';
+            const original = console.error;
+            const read = () => { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } };
+            const write = list => { try { localStorage.setItem(key, JSON.stringify(list.slice(-20))); } catch { } };
+            const describe = value => value instanceof Error ? (value.stack || value.message) : String(value);
+            const keep = text => write([...read(), `${new Date().toLocaleTimeString('en-GB')} ${text.slice(0, 8000)}`]);
+
+            let sending = false;
+            setInterval(async () => {
+                const next = read()[0];
+                if (!next || sending) return;
+                sending = true;
+                try {
+                    await DotNet.invokeMethodAsync('PlxBookCompanion', 'LogPageError', next);
+                    write(read().slice(1));
+                } catch { /* Blazor has not started yet */ }
+                sending = false;
+            }, 1000);
+
+            console.error = function (...args) {
+                original.apply(console, args);
+                keep(args.map(describe).join(' '));
+            };
+            window.addEventListener('error', e => keep(`${e.message} (${e.filename}:${e.lineno})`));
+            window.addEventListener('unhandledrejection', e => keep(`Unhandled promise: ${describe(e.reason)}`));
+        })();
+    </script>
+    <script src="_framework/blazor.webview.js" autostart="false"></script>
+
+    <script>
+        // Fix for tab navigation in WKWebView on macOS
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Tab') {
+                const focusableElements = document.querySelectorAll(
+                    'input:not([disabled]):not([tabindex="-1"]), ' +
+                    'select:not([disabled]):not([tabindex="-1"]), ' +
+                    'textarea:not([disabled]):not([tabindex="-1"]), ' +
+                    'button:not([disabled]):not([tabindex="-1"]), ' +
+                    '[tabindex]:not([tabindex="-1"]):not([disabled])'
+                );
+
+                if (focusableElements.length === 0) return;
+
+                // Sort by tabindex (elements with tabindex > 0 first, then tabindex = 0)
+                const sorted = Array.from(focusableElements).sort((a, b) => {
+                    const aIndex = parseInt(a.getAttribute('tabindex')) || 0;
+                    const bIndex = parseInt(b.getAttribute('tabindex')) || 0;
+                    if (aIndex === 0 && bIndex === 0) return 0;
+                    if (aIndex === 0) return 1;
+                    if (bIndex === 0) return -1;
+                    return aIndex - bIndex;
+                });
+
+                const currentIndex = sorted.indexOf(document.activeElement);
+                let nextIndex;
+
+                if (e.shiftKey) {
+                    // Shift+Tab: go backwards
+                    nextIndex = currentIndex <= 0 ? sorted.length - 1 : currentIndex - 1;
+                } else {
+                    // Tab: go forwards
+                    nextIndex = currentIndex >= sorted.length - 1 ? 0 : currentIndex + 1;
+                }
+
+                sorted[nextIndex].focus();
+                e.preventDefault();
+            }
+        });
+    </script>
+
+    <script>
+        // Incremental search keyboard handler for PrepareAudiobook page
+        window.setupPrepareKeyboard = function(dotNetRef) {
+            window.__prepareDotNet = dotNetRef;
+            window.__prepareKeyHandler = function(e) {
+                var tag = e.target.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+                if (e.ctrlKey || e.altKey || e.metaKey) return;
+                if (e.key.length === 1 || e.key === 'Escape') {
+                    dotNetRef.invokeMethodAsync('OnDocumentKeyDown', e.key);
+                }
+            };
+            document.addEventListener('keydown', window.__prepareKeyHandler);
+        };
+        window.teardownPrepareKeyboard = function() {
+            if (window.__prepareKeyHandler) {
+                document.removeEventListener('keydown', window.__prepareKeyHandler);
+                window.__prepareKeyHandler = null;
+            }
+            window.__prepareDotNet = null;
+        };
+
+        // The info boxes in Settings close with their x, with Escape or with a click outside.
+        const closeSettingInfo = function (except) {
+            document.querySelectorAll('details.setting-info[open]').forEach(function (box) {
+                if (box !== except) box.open = false;
+            });
+        };
+        document.addEventListener('pointerdown', function (e) {
+            closeSettingInfo(e.target.closest('details.setting-info'));
+        });
+        document.addEventListener('click', function (e) {
+            if (e.target.closest('.setting-info-close')) closeSettingInfo(null);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') closeSettingInfo(null);
+        });
+
+        window.measureImage = function (url) {
+            return new Promise(function (resolve) {
+                if (!url) { resolve([0, 0]); return; }
+                var img = new Image();
+                img.onload = function () { resolve([img.naturalWidth, img.naturalHeight]); };
+                img.onerror = function () { resolve([0, 0]); };
+                img.src = url;
+            });
+        };
+    </script>
+
+</body>
+
+</html>

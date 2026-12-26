@@ -1,0 +1,358 @@
+@page "/prepare-zip"
+@layout AppShellLayout
+@using System.IO
+@using PlxBookCompanion.Helpers
+@inject SettingsService SettingsService
+@inject ArchiveService Archive
+@inject AudiobookFileService FileSource
+@inject LogService Log
+
+<div class="page-wrapper">
+    <div class="page-header">
+        <div class="page-crumb-row">
+            <div class="text-muted page-crumb-grow">Unpack a zip file into the _zips folder among your downloads</div>
+        </div>
+    </div>
+
+    <div class="page-body">
+        <div class="upload-card">
+            <h5 class="page-title mb-3">Prepare Zip</h5>
+
+            @* 1. The file *@
+            <div class="upload-step">
+                <div class="upload-step-label">Zip file</div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button class="btn btn-primary btn-sm" @onclick="PickFileAsync" disabled="@_isBusy">
+                        @(_pickedName is null ? "Choose file..." : "Choose another...")
+                    </button>
+                    @if (_pickedName is not null)
+                    {
+                        <span class="upload-picked">@_pickedName</span>
+                        <span class="text-muted small text-nowrap">@FormatSize(_pickedSize)</span>
+                    }
+                </div>
+            </div>
+
+            @* 2. The name it gets *@
+            <div class="upload-step">
+                <label class="upload-step-label" for="zip-name">Folder name</label>
+                <input id="zip-name" type="text" class="form-control form-control-sm" @bind="_name" @bind:event="oninput"
+                       placeholder="Author - Title" disabled="@_isBusy" />
+                <div class="upload-hint">
+                    The files are unpacked into a folder with this name.
+                </div>
+            </div>
+
+            @* 3. Where it goes *@
+            <div class="upload-step">
+                <div class="upload-step-label">Unpacked into</div>
+                <div class="upload-path">@UnpackFolder/@EffectiveName</div>
+            </div>
+
+            <div class="upload-step">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="zip-overwrite" @bind="_overwrite" disabled="@_isBusy" />
+                    <label class="form-check-label" for="zip-overwrite">Unpack even if the folder already has files, and replace those with the same name</label>
+                </div>
+            </div>
+
+            @* 4. Go *@
+            <div class="upload-step d-flex flex-wrap gap-2">
+                <LoadingButton Class="btn btn-success" IsLoading="_isBusy" Disabled="@(!CanRun)" OnClick="RunAsync">
+                    Unpack
+                </LoadingButton>
+                @if (_isBusy)
+                {
+                    <button class="btn btn-outline-secondary" @onclick="Cancel">Cancel</button>
+                }
+            </div>
+
+            @if (_progress is not null)
+            {
+                <div class="upload-step">
+                    <div class="d-flex justify-content-between small text-muted mb-1">
+                        <span>@_progress.Stage @_progress.CurrentFile</span>
+                        <span class="text-nowrap">
+                            @_progress.Percent%
+                        </span>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div class="progress-bar" style="width: @(_progress.Percent)%"></div>
+                    </div>
+                </div>
+            }
+
+            @if (_status is not null)
+            {
+                <div class="alert @(_failed ? "alert-danger" : "alert-success") mt-3 mb-0">@_status</div>
+            }
+        </div>
+    </div>
+</div>
+
+<ModalDialog IsVisible="@(_trashable is not null)" Title="Move the zip file to the Trash?" OnClose="KeepZip">
+    <Body>
+        <p>All @_unpackedFiles files are in <strong>@_unpackedInto</strong>.</p>
+        <p class="mb-0">Do you want to move the zip file to the Trash?<br /><strong>@_trashable</strong> (@FormatSize(_pickedSize))</p>
+    </Body>
+    <Footer>
+        <button type="button" class="btn btn-secondary" @onclick="KeepZip">Keep it</button>
+        <button type="button" class="btn btn-danger" @onclick="TrashZip">Move to Trash</button>
+    </Footer>
+</ModalDialog>
+
+<style>
+    .page-body {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+    }
+    .upload-card {
+        background: var(--surface);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 1.25rem;
+        max-width: 720px;
+    }
+    .upload-step {
+        margin-bottom: 1.1rem;
+    }
+    .upload-step:last-child {
+        margin-bottom: 0;
+    }
+    .upload-step-label {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        margin-bottom: 0.35rem;
+    }
+    .upload-picked {
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+    .upload-hint {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        margin-top: 0.35rem;
+    }
+    .upload-path {
+        font-size: 0.8rem;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+        margin-bottom: 0.2rem;
+    }
+</style>
+
+@code {
+    private string? _pickedName;
+    private long _pickedSize;
+
+    /// <summary>The picked file itself, or a copy in the app's cache where the picker gives no path to it.</summary>
+    private string? _pickedPath;
+
+    private string _name = "";
+    private bool _overwrite;
+
+    /// <summary>The picked zip while the user is asked about it; only set when every file is in place.</summary>
+    private string? _trashable;
+    private int _unpackedFiles;
+    private string _unpackedInto = "";
+    private bool _isBusy;
+    private bool _failed;
+    private string? _status;
+    private ArchiveProgress? _progress;
+    private CancellationTokenSource? _cancel;
+
+    /// <summary>Unpacked books get a folder of their own, so they are easy to find among the downloads.</summary>
+    private const string UnpackSubfolder = "_zips";
+    private string UnpackFolder => Path.Combine(SettingsService.Settings.DownloadFolder, UnpackSubfolder);
+
+    /// <summary>What the user typed, or the picked file's own name until they change it.</summary>
+    private string EffectiveName => string.IsNullOrWhiteSpace(_name)
+        ? Path.GetFileNameWithoutExtension(_pickedName ?? "")
+        : _name.Trim();
+
+    private bool CanRun => !_isBusy && _pickedPath is not null && !string.IsNullOrWhiteSpace(EffectiveName);
+
+    private async Task PickFileAsync()
+    {
+        try
+        {
+            var options = new PickOptions
+            {
+                PickerTitle = "Choose a zip file",
+                FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
+                {
+                    { DevicePlatform.MacCatalyst, new[] { "public.zip-archive" } },
+                    { DevicePlatform.WinUI, new[] { ".zip" } }
+                })
+            };
+
+            var picked = await FilePicker.Default.PickAsync(options);
+            if (picked is null) return;
+
+            _status = null;
+            _failed = false;
+            _progress = null;
+            _pickedName = picked.FileName;
+            _pickedPath = await StageAsync(picked);
+            _pickedSize = new FileInfo(_pickedPath).Length;
+
+            // Every pick starts from that file's own name. Keeping a typed name only while the box was
+            // empty meant the second zip in a row inherited the first one's name.
+            _name = Path.GetFileNameWithoutExtension(picked.FileName);
+        }
+        catch (Exception ex)
+        {
+            _failed = true;
+            _status = $"Could not read the file: {ex.Message}";
+        }
+    }
+
+    /// <summary>On a Mac the picker hands back the real path; without one the file is copied to the app's cache.</summary>
+    private static async Task<string> StageAsync(FileResult picked)
+    {
+        if (!string.IsNullOrEmpty(picked.FullPath) && File.Exists(picked.FullPath))
+        {
+            return picked.FullPath;
+        }
+
+        var staged = Path.Combine(FileSystem.CacheDirectory, picked.FileName);
+        await using var source = await picked.OpenReadAsync();
+        await using var destination = File.Create(staged);
+        await source.CopyToAsync(destination);
+        return staged;
+    }
+
+    private async Task RunAsync()
+    {
+        if (_pickedPath is null) return;
+
+        _isBusy = true;
+        _failed = false;
+        _status = null;
+        _cancel = new CancellationTokenSource();
+        var token = _cancel.Token;
+
+        var name = EffectiveName;
+        var progress = new Progress<ArchiveProgress>(p =>
+        {
+            _progress = p;
+            InvokeAsync(StateHasChanged);
+        });
+
+        try
+        {
+            var folder = Path.Combine(UnpackFolder, name);
+            if (!_overwrite && (await FileSource.ListAsync(folder, token))?.Count > 0)
+            {
+                _failed = true;
+                _status = $"There are already files in {folder}. Choose another folder name, or tick the box to unpack there anyway.";
+                return;
+            }
+
+            // Created on first use.
+            await FileSource.CreateFolderAsync(UnpackFolder, token);
+
+            var extracted = await Archive.ExtractAsync(_pickedPath, UnpackFolder, name, progress, token);
+            if (!extracted.Success)
+            {
+                _failed = true;
+                _status = $"The zip file was not unpacked: {extracted.Error}";
+                return;
+            }
+
+            _status = $"Done. {extracted.Summary ?? "Unpacked"} into {UnpackFolder}/{name}.";
+            await OfferTrashAsync(extracted.TargetPath ?? folder, token);
+        }
+        catch (OperationCanceledException)
+        {
+            _failed = true;
+            _status = "Cancelled.";
+        }
+        catch (Exception ex)
+        {
+            _failed = true;
+            _status = $"Failed: {ex.Message}";
+        }
+        finally
+        {
+            _isBusy = false;
+            _progress = null;
+            _cancel?.Dispose();
+            _cancel = null;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Asks about the picked zip, but only when everything in it is in the folder. The book is
+    /// unpacked either way: a failure here leaves the zip where it is and says so.
+    /// </summary>
+    private async Task OfferTrashAsync(string folder, CancellationToken token)
+    {
+        if (!MacTrash.IsAvailable || _pickedPath is not { } picked) return;
+        try
+        {
+            var (files, missing) = await CompareAsync(picked, folder, token);
+            if (files == 0 || missing.Count > 0)
+            {
+                _status += $" The zip file is kept: {missing.Count} of its {files} files are not in the folder ({string.Join(", ", missing.Take(3))}).";
+                return;
+            }
+            _unpackedFiles = files;
+            _unpackedInto = folder;
+            _trashable = picked;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Error("PrepareZip", $"Checking {picked}", ex);
+            _status += $" The zip file is kept: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// How many files the zip holds and which of them are not in the folder, read from the picked file
+    /// and from the folder itself rather than taken from the unpacking's own report.
+    /// </summary>
+    private async Task<(int Files, List<string> Missing)> CompareAsync(string zipPath, string folder, CancellationToken token)
+    {
+        var expected = await Task.Run(() =>
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(zipPath);
+            return ZipContents.Expected(zip.Entries.Select(e => new ZipContent(e.FullName, e.Length)));
+        }, token);
+
+        var found = new List<ZipContent>();
+        async Task ReadAsync(string path, string prefix)
+        {
+            foreach (var entry in await FileSource.ListAsync(path, token) ?? new())
+            {
+                if (entry.IsDirectory) await ReadAsync(entry.Path, $"{prefix}{entry.Name}/");
+                else found.Add(new ZipContent(prefix + entry.Name, entry.FileSize));
+            }
+        }
+        await ReadAsync(folder, "");
+
+        return (expected.Count, ZipContents.Missing(expected, found));
+    }
+
+    private void KeepZip() => _trashable = null;
+
+    private void TrashZip()
+    {
+        if (_trashable is not { } path) return;
+        _trashable = null;
+        if (MacTrash.Move(path) is { } error)
+        {
+            _status += $" The zip file could not be moved to the Trash: {error}.";
+            return;
+        }
+        _status += " The zip file is in the Trash.";
+        _pickedPath = null;
+        _pickedName = null;
+    }
+
+    private void Cancel() => _cancel?.Cancel();
+
+    private static string FormatSize(long bytes) => FormatHelper.FileSize(bytes);
+}

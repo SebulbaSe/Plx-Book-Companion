@@ -1,0 +1,16 @@
+@* A small "i" that opens an explanation. A native details element: works with the keyboard, and the
+   shared name means that opening one closes the others. Closing with the x, Escape or a click outside
+   is handled in index.html. *@
+<details class="setting-info" name="setting-info">
+    <summary aria-label="@($"About {Title}")" title="@($"About {Title}")">i</summary>
+    <div class="setting-info-text">
+        <button type="button" class="setting-info-close" aria-label="Close">✕</button>
+        <strong>@Title</strong>
+        @ChildContent
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

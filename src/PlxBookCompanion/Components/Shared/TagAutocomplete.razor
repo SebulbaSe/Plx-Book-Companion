@@ -1,0 +1,174 @@
+@* A plain text field that suggests values Plex already uses. Unlike GenreEditor this keeps the field
+   a single string, because Narrator and Series are stored and edited as text; with Multiple set it
+   completes the segment after the last comma, so "Scott Brick, sco" suggests for "sco" alone and
+   leaves the names before it untouched.
+
+   Keyboard: down/up move, Enter or Tab takes the highlighted suggestion, Escape closes the list and
+   leaves exactly what was typed. A value that does not exist yet is never in the way - the list is a
+   suggestion, never a constraint. *@
+
+<div class="ta-wrap">
+    <input type="text" class="@CssClass" value="@Value" id="@Id"
+           @oninput="OnInput" @onkeydown="OnKeyDown" @onfocus="OnFocus" @onblur="OnBlur"
+           placeholder="@Placeholder" tabindex="@TabIndex" autocomplete="off" />
+    @if (_suggestions.Count > 0)
+    {
+        <div class="ta-dropdown" role="listbox">
+            @for (var i = 0; i < _suggestions.Count; i++)
+            {
+                var index = i;
+                var item = _suggestions[i];
+                var at = item.IndexOf(_query, StringComparison.CurrentCultureIgnoreCase);
+                <div class="ta-item @(index == _highlight ? "active" : "")" role="option"
+                     @onmousedown:preventDefault="true" @onclick="() => Accept(item)">
+                    @if (at >= 0 && _query.Length > 0)
+                    {
+                        @(item[..at])<mark>@(item[at..(at + _query.Length)])</mark>@(item[(at + _query.Length)..])
+                    }
+                    else
+                    {
+                        @item
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .ta-wrap { position: relative; }
+    .ta-dropdown {
+        position: absolute; left: 0; right: 0; top: 100%; z-index: 1060; margin-top: 2px;
+        max-height: 220px; overflow-y: auto;
+        background: var(--surface-light, #1f2a44); border: 1px solid var(--border-color, #2d3a4f);
+        border-radius: 0.25rem; box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+    }
+    .ta-item { padding: 0.35rem 0.6rem; font-size: 0.85rem; color: var(--text-primary, #e5e5e5); cursor: pointer; }
+    .ta-item.active, .ta-item:hover { background: var(--plex-orange, #e5a00d); color: #000; }
+    .ta-item mark { background: transparent; color: inherit; font-weight: 700; padding: 0; }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The pool to suggest from: narrators, series, anything sharing the catalogue shape.</summary>
+    [Parameter, EditorRequired] public PlexTagCatalog Catalog { get; set; } = default!;
+
+    /// <summary>True when the field holds a comma-separated list, so only the last segment completes.</summary>
+    [Parameter] public bool Multiple { get; set; }
+
+    [Parameter] public string Placeholder { get; set; } = "";
+    [Parameter] public string CssClass { get; set; } = "form-control form-control-sm";
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public int TabIndex { get; set; }
+    [Parameter] public int MinChars { get; set; } = 2;
+    [Parameter] public int MaxSuggestions { get; set; } = 8;
+
+    /// <summary>Raised after a suggestion is taken, for callers that react to the field changing.</summary>
+    [Parameter] public EventCallback OnAccepted { get; set; }
+
+    private string _query = "";
+    private List<string> _suggestions = new();
+    private int _highlight = -1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Warm the pool so the first keystrokes already match against something.
+        if (Catalog.Cached.Count == 0)
+        {
+            await Catalog.GetAllAsync();
+        }
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        Value = e.Value?.ToString() ?? "";
+        await ValueChanged.InvokeAsync(Value);
+        Refresh();
+    }
+
+    private void OnFocus() => Refresh();
+
+    /// <summary>Closed on a delay so a click on a suggestion lands before the list disappears.</summary>
+    private async Task OnBlur()
+    {
+        await Task.Delay(150);
+        Close();
+        StateHasChanged();
+    }
+
+    private void Refresh()
+    {
+        _query = CurrentSegment().Trim();
+        if (_query.Length < MinChars)
+        {
+            Close();
+            return;
+        }
+
+        // Names already typed in a multi-value field should not be offered again.
+        var taken = Multiple
+            ? Segments().SkipLast(1).Select(p => p.Trim()).Where(p => p.Length > 0)
+            : Enumerable.Empty<string>();
+
+        _suggestions = Catalog.Suggest(_query, taken, MaxSuggestions).ToList();
+        _highlight = _suggestions.Count > 0 ? 0 : -1;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (_suggestions.Count == 0) return;
+
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                _highlight = (_highlight + 1) % _suggestions.Count;
+                break;
+            case "ArrowUp":
+                _highlight = (_highlight - 1 + _suggestions.Count) % _suggestions.Count;
+                break;
+            case "Enter":
+            case "Tab":
+                if (_highlight >= 0) await Accept(_suggestions[_highlight]);
+                break;
+            case "Escape":
+                Close();
+                break;
+        }
+    }
+
+    private async Task Accept(string item)
+    {
+        Value = Multiple ? ReplaceLastSegment(item) : item;
+        Close();
+        await ValueChanged.InvokeAsync(Value);
+        await OnAccepted.InvokeAsync();
+    }
+
+    private void Close()
+    {
+        _suggestions = new();
+        _highlight = -1;
+        _query = "";
+    }
+
+    // ------------------------------------------------------------------ comma handling
+
+    private string[] Segments() => (Value ?? "").Split(',');
+
+    private string CurrentSegment()
+    {
+        if (!Multiple) return Value ?? "";
+        var parts = Segments();
+        return parts.Length == 0 ? "" : parts[^1];
+    }
+
+    private string ReplaceLastSegment(string item)
+    {
+        var parts = Segments().ToList();
+        if (parts.Count == 0) return item;
+        parts[^1] = parts.Count == 1 ? item : " " + item;
+        return string.Join(",", parts);
+    }
+}
