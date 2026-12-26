@@ -10,7 +10,7 @@ macOS (Apple silicon) works today. Windows is planned.
 
 | Page | What it is for |
 | --- | --- |
-| Prepare Book | Search Audible or Storytel, tag and rename the files, choose a cover, split or convert audio |
+| Prepare Book | Search for metadata, tag and rename the files, choose a cover, split or convert audio |
 | Move Book | Move prepared books into a Plex library, scan it and fill in the metadata |
 | Update Metadata | Update books that are already in Plex |
 | Authors | Find portraits and biographies for authors |
