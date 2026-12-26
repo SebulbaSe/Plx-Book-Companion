@@ -1,4 +1,4 @@
-# PlxBook Companion
+# Plx Book Companion
 
 A desktop app that prepares audiobooks for your own Plex library and keeps their metadata tidy.
 It works with any Plex server and goes well with [PLX Book](https://fabriken.se/plxbook), an
