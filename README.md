@@ -6,6 +6,12 @@ audiobook player for Plex.
 
 macOS (Apple silicon) works today. Windows is planned.
 
+## Download
+
+Get the latest version from [Releases](https://github.com/SebulbaSe/Plx-Book-Companion/releases/latest).
+Unpack the zip file and move **PlxBook Companion** to Applications. It needs macOS 14 or later on a Mac
+with Apple silicon. The app is signed and notarized by Apple.
+
 ## What it does
 
 | Page | What it is for |
