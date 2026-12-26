@@ -166,8 +166,12 @@ else
                                         <div class="folder-access-item-error">@issue.Error</div>
                                     </div>
                                     <div class="folder-access-item-actions">
-                                        <button class="folder-access-btn folder-access-btn-reveal" @onclick="() => OpenInFinder(issue.Path)">Reveal</button>
-                                        <button class="folder-access-btn folder-access-btn-grant" disabled="@_isGranting" @onclick="() => GrantAccessAsync(issue.Path)">Grant access</button>
+                                        <button class="folder-access-btn folder-access-btn-reveal" @onclick="() => DesktopShell.OpenFolder(issue.Path)">Reveal</button>
+                                        @* Windows has no such permission to give: the folder is there or it is not. *@
+                                        @if (!OperatingSystem.IsWindows())
+                                        {
+                                            <button class="folder-access-btn folder-access-btn-grant" disabled="@_isGranting" @onclick="() => GrantAccessAsync(issue.Path)">Grant access</button>
+                                        }
                                     </div>
                                 </li>
                             }
@@ -264,25 +268,6 @@ else
         {
             _isGranting = false;
             StateHasChanged();
-        }
-    }
-
-    private void OpenInFinder(string path)
-    {
-        try
-        {
-            // If the exact path is accessible, reveal it directly; otherwise fall back to /Volumes
-            // so the user can mount the missing network share.
-            var targetPath = System.IO.Directory.Exists(path) ? path : "/Volumes";
-
-#if MACCATALYST
-            var url = Foundation.NSUrl.FromFilename(targetPath);
-            UIKit.UIApplication.SharedApplication.OpenUrl(url, new UIKit.UIApplicationOpenUrlOptions(), null);
-#endif
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[AppShell] Error opening Finder: {ex.Message}");
         }
     }
 

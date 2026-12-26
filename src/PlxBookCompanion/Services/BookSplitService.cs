@@ -310,13 +310,7 @@ public class BookSplitService
         if (!settings.LibraryMappings.TryGetValue(libraryKey, out var mapping))
             return null;
 
-        if (!string.IsNullOrEmpty(mapping.LocalFolderPath) && localPath.StartsWith(mapping.LocalFolderPath))
-        {
-            var relativePath = localPath.Substring(mapping.LocalFolderPath.Length);
-            return mapping.PlexServerPath + relativePath;
-        }
-
-        return null;
+        return LibraryPaths.Rebase(localPath, mapping.LocalFolderPath, mapping.PlexServerPath);
     }
 
     /// <summary>

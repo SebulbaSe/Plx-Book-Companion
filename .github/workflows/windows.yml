@@ -1,0 +1,67 @@
+# Builds the Windows app, runs the tests in Windows, and starts the app once to see that it opens.
+# The zip file is under Artifacts on the run's page.
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, windows]
+    paths-ignore: ['**.md']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet test tests/PlxBookCompanion.Tests
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet workload install maui-windows
+      - name: Publish
+        run: >
+          dotnet publish src/PlxBookCompanion/PlxBookCompanion.csproj -c Release
+          -f net11.0-windows10.0.19041.0 -r win-x64 --self-contained -o "out/PlxBook Companion"
+
+      - name: Start the app
+        shell: pwsh
+        run: |
+          $app = Start-Process "out/PlxBook Companion/PlxBookCompanion.exe" -PassThru
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
+          $picture = New-Object System.Drawing.Bitmap $size.Width, $size.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size)
+          New-Item -ItemType Directory -Force check | Out-Null
+          $picture.Save("$pwd/check/screen.png")
+          Copy-Item "$env:LOCALAPPDATA/PlxBook Companion/Logs" check -Recurse -ErrorAction SilentlyContinue
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 5 -ErrorAction SilentlyContinue |
+            Format-List TimeCreated, ProviderName, Message | Out-File check/events.txt
+          if ($app.HasExited) { Get-Content check/events.txt; throw "The app closed with code $($app.ExitCode)" }
+          $app.Refresh()
+          "Window: '$($app.MainWindowTitle)', $([int]($app.WorkingSet64 / 1MB)) MB"
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlxBook-Companion-Windows-x64
+          path: out

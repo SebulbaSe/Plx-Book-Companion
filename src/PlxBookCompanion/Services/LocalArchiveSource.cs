@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using PlxBookCompanion.Helpers;
 
 namespace PlxBookCompanion.Services;
 
@@ -67,7 +68,7 @@ public class LocalArchiveSource : IArchiveSource
                         continue;
                     }
 
-                    var destination = Path.GetFullPath(Path.Combine(targetPath, relative.Replace('/', Path.DirectorySeparatorChar)));
+                    var destination = Path.GetFullPath(Path.Combine(targetPath, FileNames.Stored(relative).Replace('/', Path.DirectorySeparatorChar)));
                     if (!destination.StartsWith(targetFull + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     {
                         Console.WriteLine($"[Archive] Refused '{entry.FullName}': it points outside the target folder");
@@ -119,11 +120,7 @@ public class LocalArchiveSource : IArchiveSource
 
     // ------------------------------------------------------------------ helpers
 
-    private static string SanitizeFolderName(string name)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        return string.Join("", name.Select(c => invalid.Contains(c) ? '_' : c)).Trim();
-    }
+    private static string SanitizeFolderName(string name) => FileNames.Sanitize(name);
 
     private static string? CommonTopFolder(IEnumerable<string> entryNames)
     {

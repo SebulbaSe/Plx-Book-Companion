@@ -9,7 +9,7 @@ public record FileLockHolder(int Pid, string Process, string File);
 /// always a file still open in some app — Preview with a cover image, a player with a track. Over SMB
 /// such a file even survives its own deletion as an ".smbdeleteXXXX" placeholder until the handle
 /// closes.
-/// Uses lsof, which only sees processes on this Mac: an empty answer for a placeholder means another
+/// Uses lsof (the Restart Manager in Windows), which only sees processes on this computer: an empty answer for a placeholder means another
 /// computer, or the file server itself, holds it.
 /// </summary>
 public static class FileLockInspector
@@ -20,6 +20,9 @@ public static class FileLockInspector
     public static async Task<List<FileLockHolder>> WhoHoldsAsync(string folderPath, TimeSpan? timeout = null)
     {
         var holders = new List<FileLockHolder>();
+        if (OperatingSystem.IsWindows())
+            return Directory.Exists(folderPath) ? await Task.Run(() => WindowsHolders(folderPath)) : holders;
+
         var lsof = new[] { "/usr/sbin/lsof", "/usr/bin/lsof" }.FirstOrDefault(System.IO.File.Exists);
         if (lsof == null || !Directory.Exists(folderPath))
             return holders;
@@ -80,5 +83,24 @@ public static class FileLockInspector
             .Where(h => h.Pid != Environment.ProcessId)
             .DistinctBy(h => (h.Pid, h.File))
             .ToList();
+    }
+
+    /// <summary>Windows is asked file by file; a book has some hundred at the most.</summary>
+    private static List<FileLockHolder> WindowsHolders(string folderPath)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories)
+                .Take(500)
+                .SelectMany(WindowsFileLocks.Holders)
+                .Where(h => h.Pid != Environment.ProcessId)
+                .DistinctBy(h => (h.Pid, h.File))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Locks] Restart Manager failed: {ex.Message}");
+            return new List<FileLockHolder>();
+        }
     }
 }

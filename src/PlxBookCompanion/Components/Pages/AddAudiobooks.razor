@@ -1671,10 +1671,8 @@
         }
 
         // Replace the local base path with the Plex server base path
-        if (localPath.StartsWith(mapping.LocalFolderPath, StringComparison.OrdinalIgnoreCase))
+        if (LibraryPaths.Rebase(localPath, mapping.LocalFolderPath, plexServerPath) is { } serverPath)
         {
-            var relativePath = localPath.Substring(mapping.LocalFolderPath.Length);
-            var serverPath = plexServerPath.TrimEnd('/') + relativePath;
             Console.WriteLine($"[ConvertToPlexServerPath] Converted: {localPath} -> {serverPath}");
             return serverPath;
         }
@@ -1696,7 +1694,7 @@
         }
 
         // Get the last folder name from the path
-        return Path.GetFileName(plexPath.TrimEnd('/', '\\')) ?? _selectedLibrary ?? "";
+        return LibraryPaths.LastFolder(plexPath);
     }
 
     private async Task WaitForScanComplete(string libraryKey)
@@ -2532,11 +2530,8 @@
 
         if (string.IsNullOrEmpty(plexServerBasePath)) return null;
 
-        if (serverPath.StartsWith(plexServerBasePath, StringComparison.OrdinalIgnoreCase))
-        {
-            var relativePath = serverPath.Substring(plexServerBasePath.Length);
-            return mapping.LocalFolderPath.TrimEnd('/') + relativePath;
-        }
+        if (LibraryPaths.Rebase(serverPath, plexServerBasePath, mapping.LocalFolderPath) is { } localPath)
+            return localPath;
 
         Console.WriteLine($"[ConvertPlexServerPathToLocal] Server path doesn't match base: {serverPath} vs {plexServerBasePath}");
         return null;
