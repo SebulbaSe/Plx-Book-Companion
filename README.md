@@ -8,11 +8,13 @@ It runs on macOS (Apple silicon) and Windows.
 
 ## Download
 
-**macOS:** get [PlxBook Companion for macOS](https://github.com/SebulbaSe/Plx-Book-Companion/releases/tag/v1.0).
+The links give the newest version. [All versions and what is new in them](https://github.com/SebulbaSe/Plx-Book-Companion/releases)
+
+**macOS:** get [PlxBook-Companion-Mac.zip](https://github.com/SebulbaSe/Plx-Book-Companion/releases/latest/download/PlxBook-Companion-Mac.zip).
 Unpack the zip file and move **PlxBook Companion** to Applications. It needs macOS 14 or later on a Mac
 with Apple silicon. The app is signed and notarized by Apple.
 
-**Windows:** get [PlxBook Companion for Windows](https://github.com/SebulbaSe/Plx-Book-Companion/releases/tag/v1.0-windows).
+**Windows:** get [PlxBook-Companion-Windows.zip](https://github.com/SebulbaSe/Plx-Book-Companion/releases/latest/download/PlxBook-Companion-Windows.zip).
 Unpack the whole zip file and start
 **PlxBookCompanion.exe** in the **PlxBook Companion** folder. It needs 64-bit Windows 10 or 11. The app is
 not signed yet, so Windows may warn about it: choose **More info**, then **Run anyway**.
