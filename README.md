@@ -4,13 +4,19 @@ A desktop app that prepares audiobooks for your own Plex library and keeps their
 It works with any Plex server and goes well with [PLX Book](https://fabriken.se/plxbook), an
 audiobook player for Plex.
 
-macOS (Apple silicon) works today. Windows is planned.
+It runs on macOS (Apple silicon). A first Windows version is out as a beta.
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/SebulbaSe/Plx-Book-Companion/releases/latest).
+**macOS:** get the [latest version](https://github.com/SebulbaSe/Plx-Book-Companion/releases/latest).
 Unpack the zip file and move **PlxBook Companion** to Applications. It needs macOS 14 or later on a Mac
 with Apple silicon. The app is signed and notarized by Apple.
+
+**Windows (beta):** get the newest Windows pre-release from
+[Releases](https://github.com/SebulbaSe/Plx-Book-Companion/releases). Unpack the whole zip file and start
+**PlxBookCompanion.exe** in the **PlxBook Companion** folder. It needs 64-bit Windows 10 or 11. The app is
+not signed yet, so Windows may warn about it: choose **More info**, then **Run anyway**. The beta has had
+little testing, so try it on a copy of a book first.
 
 ## What it does
 
@@ -27,7 +33,8 @@ with Apple silicon. The app is signed and notarized by Apple.
 
 - A Plex server with a music library for your audiobooks, and the library's folders reachable from
   this computer (a local disk or a mounted network share).
-- [ffmpeg](https://ffmpeg.org), if you want to split or convert books: `brew install ffmpeg`.
+- [ffmpeg](https://ffmpeg.org), if you want to split or convert books: `brew install ffmpeg` on macOS,
+  `winget install Gyan.FFmpeg` in Windows.
 
 Sign in to Plex, choose your library, then open **Settings** and choose your folders. Point each Plex
 library at its folder on this computer.
