@@ -16,7 +16,6 @@ public partial class App : MauiWinUIApplication
 	/// </summary>
 	public App()
 	{
-		Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", PlxBookCompanion.Services.AppPaths.WebView);
 		this.InitializeComponent();
 	}
 
