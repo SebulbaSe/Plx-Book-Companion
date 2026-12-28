@@ -1,11 +1,13 @@
 # Builds the Windows app, runs the tests in Windows, and starts the app once to see that it opens.
-# The zip file is under Artifacts on the run's page.
+# The zip file is under Artifacts on the run's page. A tag such as v1.0-beta-windows also puts it
+# under Releases as a pre-release, with the text in .github/windows-release.md.
 name: Windows
 
 on:
   workflow_dispatch:
   push:
     branches: [main, windows]
+    tags: ['v*-windows']
     paths-ignore: ['**.md']
   pull_request:
 
@@ -65,3 +67,27 @@ jobs:
         with:
           name: PlxBook-Companion-Windows-x64
           path: out
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PlxBook-Companion-Windows-x64
+          path: out
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f "out/PlxBook Companion/PlxBookCompanion.exe"
+          version="${GITHUB_REF_NAME#v}"
+          zip="PlxBook-Companion-${version%-windows}-Windows-x64.zip"
+          (cd out && zip -qr "../$zip" "PlxBook Companion")
+          gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --prerelease \
+            --title "PlxBook Companion ${version%-windows} for Windows" --notes-file .github/windows-release.md
