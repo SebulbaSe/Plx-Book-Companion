@@ -344,10 +344,10 @@
             <p>When you first launch PlxBook Companion, you'll need to configure a few things:</p>
 
             <h3>1. Connect to Plex</h3>
-            <p>Click the Plex icon in the header to sign in with your Plex account. This allows the app to access your libraries and update metadata.</p>
+            <p>Choose <strong>Log in with Plex</strong>, sign in with your Plex account and choose the library that holds your audiobooks. You can switch library at the top of the menu at any time.</p>
 
             <h3>2. Configure Settings</h3>
-            <p>Go to the <strong>Settings</strong> tab and set up your folder paths (see Folder Configuration below).</p>
+            <p>Go to <strong>Settings</strong> and set up your folder paths (see Folder Configuration below).</p>
 
             <h3>3. Map Your Libraries</h3>
             <p>In Settings, map each Plex audiobook library to its corresponding local folder path on your computer.</p>
@@ -419,7 +419,7 @@
                     <div class="step-number">1</div>
                     <div class="step-content">
                         <h4>Prepare Book</h4>
-                        <p>Browse your Download folder, select an audiobook, and search Audible/Storytel for metadata. Edit title, author, narrator, genres, and description. Save the metadata to the audio files.</p>
+                        <p>Browse your Download folder, select an audiobook, and search Audible/Storytel for metadata. Edit title, author, narrator, genres, and description. Then press <strong>Update and move</strong>: the audio files are tagged and renamed, and the book goes to the Ready folder.</p>
                     </div>
                 </div>
 
@@ -435,7 +435,7 @@
                     <div class="step-number">3</div>
                     <div class="step-content">
                         <h4>Update Metadata</h4>
-                        <p>For books already in Plex, use the Update Metadata tab to fetch and apply metadata from Audible/Storytel. Update genres, descriptions, and other fields directly in Plex.</p>
+                        <p>For books already in Plex, use Update Metadata to fetch and apply metadata from Audible/Storytel. Update genres, descriptions, and other fields directly in Plex.</p>
                     </div>
                 </div>
             </div>
@@ -444,7 +444,7 @@
         <!-- Prepare Book Details -->
         <section class="section">
             <h2>Prepare Book - Detailed Guide</h2>
-            <p>The Prepare Book tab is where you process new audiobooks before adding them to Plex.</p>
+            <p>Prepare Book is where you process new audiobooks before adding them to Plex.</p>
 
             <h3>File Organization Tools</h3>
             <div class="folder-grid">
@@ -463,10 +463,19 @@
                     </div>
                     <div class="folder-info">
                         <h4>Move Files to Subfolders</h4>
-                        <p>Creates an "Author - Title" subfolder and moves all files into it. Use this when audio files are loose in the download folder without a proper book folder.</p>
+                        <p>Moves each loose file into a folder of its own with the same name, so Book1.mp3 becomes Book1/Book1.mp3. Use this when books that are one file each lie loose in the download folder.</p>
                     </div>
                 </div>
             </div>
+
+            <h3>Split and Convert</h3>
+            <p>These need ffmpeg. Install it with <code>brew install ffmpeg</code> on macOS or <code>winget install Gyan.FFmpeg</code> in Windows, then restart the app.</p>
+            <ul>
+                <li><strong>Split by chapters</strong> - Makes one file for each chapter in the audio file</li>
+                <li><strong>Split by time</strong> - For files without chapters. Cuts at the silence nearest to the interval you choose</li>
+                <li><strong>Convert to MP3</strong> - For books in other audio formats</li>
+                <li><strong>Downgrade to 128</strong> - Makes files with a high bitrate smaller</li>
+            </ul>
 
             <h3>Metadata Workflow</h3>
             <ol>
@@ -474,8 +483,7 @@
                 <li><strong>Search metadata</strong> - Search Audible or Storytel for the book</li>
                 <li><strong>Select match</strong> - Choose the correct search result</li>
                 <li><strong>Edit fields</strong> - Adjust title, author, narrator, genres, description as needed</li>
-                <li><strong>Save metadata</strong> - Writes ID3 tags to audio files and creates an NFO file</li>
-                <li><strong>Move to Ready</strong> - Moves the prepared book to the Ready folder</li>
+                <li><strong>Update and move</strong> - Tags and renames the audio files, creates the NFO file and moves the book to the Ready folder</li>
             </ol>
         </section>
 
@@ -483,7 +491,7 @@
         <section class="section">
             <h2>Move Book - Detailed Guide</h2>
             <p>The library is chosen at the top of the menu, and every page follows it. In Move Book you can list the books of that library or all of them; a book that belongs to another library switches to it when you select it.</p>
-            <p>The Move Book tab transfers prepared audiobooks from the Ready folder to your Plex library.</p>
+            <p>Move Book transfers prepared audiobooks from the Ready folder to your Plex library.</p>
 
             <h3>What Happens When You Move a Book</h3>
             <ol>
@@ -505,7 +513,7 @@
         <!-- Update Metadata Details -->
         <section class="section">
             <h2>Update Metadata - Detailed Guide</h2>
-            <p>Use this tab to update metadata for books that are already in your Plex library.</p>
+            <p>Use this page to update metadata for books that are already in your Plex library.</p>
 
             <h3>Features</h3>
             <ul>
@@ -517,13 +525,35 @@
             </ul>
         </section>
 
+        <!-- Other pages -->
+        <section class="section">
+            <h2>Authors</h2>
+            <p>Finds portraits and biographies for the authors in your library. Select an author, choose a picture and a text, and they are saved in Plex. You can also paste the address of a picture or write a biography yourself.</p>
+        </section>
+
+        <section class="section">
+            <h2>Single Track</h2>
+            <p>Lists the books in Plex that are one long file, and splits them by chapters or by time.</p>
+            <div class="tip">
+                <div class="tip-header">
+                    <span>&#128161;</span> Important
+                </div>
+                <p>The original file is removed when the new files are made and checked. Keep a backup of books you cannot replace.</p>
+            </div>
+        </section>
+
+        <section class="section">
+            <h2>Prepare Zip</h2>
+            <p>Unpacks a zip file into a folder named <code>_zips</code> in your Download folder. Name the folder "Author - Title", then continue in Prepare Book. When everything is unpacked, the app asks whether the zip file should go to the Trash or the Recycle Bin.</p>
+        </section>
+
         <!-- App Tabs Overview -->
         <section class="section">
-            <h2>Application Tabs Overview</h2>
+            <h2>Pages Overview</h2>
             <div class="tab-list">
                 <div class="tab-item">
                     <span class="tab-name">Prepare Book</span>
-                    <span class="tab-desc">Browse downloads, add metadata, organize files, and prepare audiobooks</span>
+                    <span class="tab-desc">Tag, rename, split and convert a book in your download folder</span>
                 </div>
                 <div class="tab-item">
                     <span class="tab-name">Move Book</span>
@@ -534,8 +564,16 @@
                     <span class="tab-desc">Update metadata for books already in your Plex library</span>
                 </div>
                 <div class="tab-item">
-                    <span class="tab-name">Single-Track Books</span>
-                    <span class="tab-desc">Find and split large single-file audiobooks into chapters</span>
+                    <span class="tab-name">Authors</span>
+                    <span class="tab-desc">Find portraits and biographies for your authors</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">Single Track</span>
+                    <span class="tab-desc">Find books in one long file and split them</span>
+                </div>
+                <div class="tab-item">
+                    <span class="tab-name">Prepare Zip</span>
+                    <span class="tab-desc">Unpack a zip file into the _zips folder among your downloads</span>
                 </div>
                 <div class="tab-item">
                     <span class="tab-name">Settings</span>
@@ -563,7 +601,7 @@
 
         <!-- Footer -->
         <footer class="footer">
-            <p>PlxBook Companion &copy; 2024 - Audiobook Metadata Manager</p>
+            <p>PlxBook Companion &copy; 2026 Svenska Kod Fabriken AB</p>
         </footer>
     </div>
 </body>
