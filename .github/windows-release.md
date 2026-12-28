@@ -1,8 +1,6 @@
-The first Windows version, for those who want to try it early.
+PlxBook Companion for Windows prepares audiobooks for your own Plex library and keeps their metadata tidy.
 
-**This is a beta.** The app starts in Windows and its automatic tests pass there, but signing in, choosing
-folders, Prepare Book, Move Book and splitting have not been tried on a real Windows computer yet.
-The app moves and changes files, so try it on a copy of a book first.
+The app moves and changes files. Keep a backup of books you cannot replace.
 
 ## Install
 
