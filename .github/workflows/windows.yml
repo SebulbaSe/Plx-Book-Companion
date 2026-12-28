@@ -58,8 +58,8 @@ jobs:
           "Window: '$($app.MainWindowTitle)', $([int]($app.WorkingSet64 / 1MB)) MB"
           Stop-Process $app
           # The app's own files belong in AppData, and must not end up in the zip file.
-          if (Test-Path "out/PlxBook Companion/*.WebView2") { throw "The browser's files are next to the program" }
-          if (-not (Test-Path "$env:LOCALAPPDATA/PlxBook Companion/WebView2/EBWebView")) { throw "No browser files in AppData" }
+          if (Test-Path "out/PlxBook Companion/*.WebView2") { "::error::The browser's files are next to the program"; exit 1 }
+          if (-not (Test-Path "$env:LOCALAPPDATA/PlxBook Companion/WebView2/EBWebView")) { "::error::No browser files in AppData"; exit 1 }
 
       - uses: actions/upload-artifact@v4
         if: always()
