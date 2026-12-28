@@ -241,7 +241,7 @@
                         {
                             <div class="author-list-item @(_selectedAuthor?.RatingKey == author.RatingKey ? "active" : "")"
                                  @onclick="() => SelectAuthor(author)">
-                                @if (_authorThumbnails.TryGetValue(author.RatingKey, out var thumbBase64))
+                                @if (_authorThumbnails.TryGetValue(author.RatingKey!, out var thumbBase64))
                                 {
                                     <img class="author-thumb" src="@thumbBase64" />
                                 }
@@ -572,10 +572,10 @@
         {
             try
             {
-                var base64 = await PlexService.GetImageAsBase64Async(author.Thumb, 80, 80);
+                var base64 = await PlexService.GetImageAsBase64Async(author.Thumb!, 80, 80);
                 if (!string.IsNullOrEmpty(base64))
                 {
-                    _authorThumbnails[author.RatingKey] = base64;
+                    _authorThumbnails[author.RatingKey!] = base64;
                     batch++;
                     if (batch % 5 == 0) // Update UI every 5 thumbnails
                     {
@@ -793,10 +793,9 @@
         {
             await Launcher.OpenAsync(new Uri(url));
         }
-        catch
+        catch (Exception ex)
         {
-            // Fallback for environments where Launcher isn't available
-            await JSRuntime.InvokeVoidAsync("eval", $"window.open('{url}', '_blank')");
+            Console.WriteLine($"Could not open {url}: {ex.Message}");
         }
     }
 

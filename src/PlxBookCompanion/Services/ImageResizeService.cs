@@ -36,7 +36,7 @@ public class ImageResizeService
         using var imageSource = ImageIO.CGImageSource.FromData(data);
         if (imageSource == null) return Task.FromResult(imageData);
 
-        using var cgImage = imageSource.CreateImage(0, null);
+        using var cgImage = imageSource.CreateImage(0, null!);
         if (cgImage == null) return Task.FromResult(imageData);
 
         var width = (float)cgImage.Width;

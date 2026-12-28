@@ -137,7 +137,7 @@ public class StorytelService
             LastDebugMessage = $"URL: {url}";
 
             var json = await _httpClient.GetStringAsync(url);
-            LastDebugMessage = $"Response: {json?.Length ?? 0} chars";
+            LastDebugMessage = $"Response: {json.Length} chars";
 
             var response = JObject.Parse(json);
             var books = response["books"] as JArray;

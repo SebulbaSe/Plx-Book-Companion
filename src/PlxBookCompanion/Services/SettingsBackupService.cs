@@ -192,6 +192,6 @@ public class SettingsBackupService(SettingsService settingsService, LogService l
 
         var page = Application.Current?.Windows.FirstOrDefault()?.Page;
         if (page != null)
-            await MainThread.InvokeOnMainThreadAsync(() => page.DisplayAlert(title, message, "OK"));
+            await MainThread.InvokeOnMainThreadAsync(() => page.DisplayAlertAsync(title, message, "OK"));
     }
 }

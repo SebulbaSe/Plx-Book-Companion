@@ -62,7 +62,7 @@ public class PlexService
     {
         try
         {
-            var savedToken = Preferences.Default.Get<string>(TokenKey, null);
+            var savedToken = Preferences.Default.Get(TokenKey, "");
             if (!string.IsNullOrEmpty(savedToken))
             {
                 return await SetTokenAsync(savedToken);
@@ -926,7 +926,7 @@ public class PlexService
 
         for (int i = 0; i < books.Count; i++)
         {
-            if (await LockAllFieldsAsync(books[i].RatingKey))
+            if (await LockAllFieldsAsync(books[i].RatingKey!))
                 success++;
             else
                 failed++;

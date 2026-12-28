@@ -254,7 +254,7 @@
                                                                     {
                                                                         <button class="d-block w-100 text-start border-0 bg-white px-3 py-1"
                                                                                 style="font-size: 0.85em; cursor: pointer;"
-                                                                                @onclick="() => ChangeBookTargetLibrary(book, lib.Title)">
+                                                                                @onclick="() => ChangeBookTargetLibrary(book, lib.Title!)">
                                                                             @lib.Title
                                                                         </button>
                                                                     }
@@ -546,7 +546,7 @@
                                         <div class="metadata-label">Target folder</div>
                                         <div class="metadata-value">
                                             <small class="text-muted">
-                                                @GetSelectedLibraryPath()/@_selectedPendingBook.Author/@CreatePreviewFolderName()
+                                                @GetSelectedLibraryPath()/@_selectedPendingBook?.Author/@CreatePreviewFolderName()
                                             </small>
                                         </div>
                                     </div>
@@ -2135,7 +2135,7 @@
         Console.WriteLine($"[AddAudiobooks.OnLibraryConfirmed] Library: {library.Title}, Path: {library.Location?.FirstOrDefault()?.Path}, FolderName: {folderName}");
 
         // Update NFO TargetLibrary if it differs
-        await UpdateNfoTargetLibrary(library.Title);
+        await UpdateNfoTargetLibrary(library.Title!);
 
         // Close dialog
         _showLibraryConfirmDialog = false;
@@ -2251,7 +2251,7 @@
         if (!string.IsNullOrEmpty(_existingPlexBookPath))
             localPath = ConvertPlexServerPathToLocal(_existingPlexBookPath);
 
-        var confirmed = await page.DisplayAlert(
+        var confirmed = await page.DisplayAlertAsync(
             "Delete old version?",
             $"This will delete \"{_existingPlexBook.Title}\" by {_existingPlexBook.ParentTitle} and remove the files.\n\n{_existingPlexTrackCount} tracks, {FormatFileSize(_existingPlexTotalSize)}\n\nPath: {localPath ?? _existingPlexBookPath}",
             "Delete",
@@ -2269,7 +2269,7 @@
             else
             {
                 Console.WriteLine($"[DeleteOldPlex] Folder not found: {localPath}");
-                await page.DisplayAlert("Error", $"Could not find folder to delete:\n{localPath}", "OK");
+                await page.DisplayAlertAsync("Error", $"Could not find folder to delete:\n{localPath}", "OK");
                 return;
             }
 
@@ -2302,7 +2302,7 @@
         catch (Exception ex)
         {
             Console.WriteLine($"[DeleteOldPlex] Error: {ex.Message}");
-            await page.DisplayAlert("Error", $"Failed to delete old version: {ex.Message}", "OK");
+            await page.DisplayAlertAsync("Error", $"Failed to delete old version: {ex.Message}", "OK");
         }
     }
 
@@ -2344,7 +2344,7 @@
         var page = Application.Current?.Windows[0]?.Page;
         if (page == null) return;
 
-        var confirmed = await page.DisplayAlert(
+        var confirmed = await page.DisplayAlertAsync(
             "Delete local book?",
             $"This will permanently delete the local folder:\n\n{_selectedPendingBook.SourcePath}",
             "Delete",
@@ -2372,7 +2372,7 @@
         catch (Exception ex)
         {
             Console.WriteLine($"[DeleteLocal] Error: {ex.Message}");
-            await page.DisplayAlert("Error", $"Failed to delete local book: {ex.Message}", "OK");
+            await page.DisplayAlertAsync("Error", $"Failed to delete local book: {ex.Message}", "OK");
         }
     }
 
@@ -2510,7 +2510,7 @@
     {
         var page = Application.Current?.Windows[0]?.Page;
         if (page == null) return;
-        await page.DisplayAlert(
+        await page.DisplayAlertAsync(
             "Couldn't move book",
             $"The library for \"{title}\" could not be changed: {reason}.\n\nThe NFO file was not updated, so the change would be lost on restart.",
             "OK");

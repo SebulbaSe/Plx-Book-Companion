@@ -117,7 +117,7 @@ public class FolderPickerService
                 var pickerDelegate = new FolderPickerDelegate(tcs);
                 picker.Delegate = pickerDelegate;
 
-                viewController.PresentViewController(picker, true, null);
+                viewController!.PresentViewController(picker, true, null);
             }
             catch (Exception ex)
             {

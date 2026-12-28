@@ -1062,7 +1062,7 @@
             var page = Application.Current?.Windows.FirstOrDefault()?.Page;
             if (page != null)
             {
-                await page.DisplayAlert("Lock Fields",
+                await page.DisplayAlertAsync("Lock Fields",
                     $"Locked metadata fields on {success} books in {libraryName}." +
                     (failed > 0 ? $"\n{failed} books failed." : ""),
                     "OK");
@@ -1072,7 +1072,7 @@
         {
             var page = Application.Current?.Windows.FirstOrDefault()?.Page;
             if (page != null)
-                await page.DisplayAlert("Error", $"Failed to lock fields: {ex.Message}", "OK");
+                await page.DisplayAlertAsync("Error", $"Failed to lock fields: {ex.Message}", "OK");
         }
         finally
         {

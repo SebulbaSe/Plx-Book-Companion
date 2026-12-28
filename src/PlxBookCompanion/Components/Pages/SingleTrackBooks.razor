@@ -123,7 +123,7 @@
             {
                 <div class="file-info-box">
                     @{
-                        var trackDuration = _selectedTrack?.Duration ?? _selectedBook?.Duration;
+                        var trackDuration = _selectedTrack?.Duration ?? _selectedBook.Duration;
                     }
                     @if (fileType != null || fileSize != null || trackDuration != null || _chapterInfo != null)
                     {
@@ -281,7 +281,7 @@
             <div class="detail-info">
                 <p><strong>Author:</strong> @(_selectedBook.ParentTitle ?? "Unknown")</p>
                 <p><strong>Year:</strong> @(_selectedBook.Year?.ToString() ?? "N/A")</p>
-                <p><strong>Duration:</strong> @((_selectedTrack?.Duration ?? _selectedBook?.Duration) is int dur ? FormatDuration(dur) : "N/A")</p>
+                <p><strong>Duration:</strong> @((_selectedTrack?.Duration ?? _selectedBook.Duration) is int dur ? FormatDuration(dur) : "N/A")</p>
                 <p><strong>Studio:</strong> @(_selectedBook.Studio ?? "N/A")</p>
                 @if (_selectedBook.Genre?.Length > 0)
                 {
@@ -760,7 +760,7 @@
         var page = Application.Current?.Windows[0]?.Page;
         if (page != null)
         {
-            var ok = await page.DisplayAlert(
+            var ok = await page.DisplayAlertAsync(
                 $"Split into {_chapterInfo.Chapters.Count} tracks?",
                 $"\"{_selectedBook.Title}\" will be split into {_chapterInfo.Chapters.Count} MP3 files on {BookOps.DisplayName}. "
                 + "The original is kept as .org until Plex has rescanned and every metadata field is verified, then removed.",

@@ -1810,7 +1810,6 @@
     private bool _hasPartialSplit;
 
     // FLAC conversion state
-    private bool _isConvertingFlac;
     private int _flacFileCount;
     private SplitStep? _flacProgress;
     private bool _isConvertingToMp3;
@@ -2129,8 +2128,15 @@
 
         if (matchIndex >= 0)
         {
-            await JSRuntime.InvokeVoidAsync("eval",
-                $"document.getElementById('entry-{matchIndex}')?.scrollIntoView({{block:'center',behavior:'smooth'}})");
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("eval",
+                    $"document.getElementById('entry-{matchIndex}')?.scrollIntoView({{block:'center',behavior:'smooth'}})");
+            }
+            catch (JSException)
+            {
+                // The match is selected all the same, only not scrolled into view.
+            }
         }
     }
 
@@ -2869,8 +2875,15 @@
     private async Task<bool> TryStepBackToAsync(string path)
     {
         if (_folderTrail.Count < 2 || _folderTrail[^2] != ToFolderQuery(path)) return false;
-        await JSRuntime.InvokeVoidAsync("history.back");
-        return true;
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("history.back");
+            return true;
+        }
+        catch (JSException)
+        {
+            return false;
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -3024,7 +3037,7 @@
                 : $"Nothing was moved:\n\n{string.Join("\n", errors.Take(5))}";
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
-                await page.DisplayAlert("Move files to subfolders", message, "OK");
+                await page.DisplayAlertAsync("Move files to subfolders", message, "OK");
         }
 
         StateService.InvalidateCache(_currentPath);
@@ -4825,8 +4838,11 @@
             Console.WriteLine($"Error deleting folder: {ex.Message}");
             // Stay in the dialog: show why, and who is holding what (a "Resource busy" is an open file)
             _deleteError = $"Could not delete the folder: {ex.Message}";
-            _deleteFolderContents = await GetFolderContentsAsync(_folderToDelete.Path);
-            await CheckDeleteLocksAsync(_folderToDelete.Path);
+            if (_folderToDelete != null)
+            {
+                _deleteFolderContents = await GetFolderContentsAsync(_folderToDelete.Path);
+                await CheckDeleteLocksAsync(_folderToDelete.Path);
+            }
         }
         finally
         {
@@ -5237,7 +5253,7 @@
         {
             var page2 = Application.Current?.Windows[0]?.Page;
             if (page2 != null)
-                await page2.DisplayAlert("Error", $"Could not map Plex path to local path:\n{_existingPlexBookPath}", "OK");
+                await page2.DisplayAlertAsync("Error", $"Could not map Plex path to local path:\n{_existingPlexBookPath}", "OK");
             return;
         }
 
@@ -5245,7 +5261,7 @@
         var page = Application.Current?.Windows[0]?.Page;
         if (page == null) return;
 
-        var confirmed = await page.DisplayAlert(
+        var confirmed = await page.DisplayAlertAsync(
             "Delete Plex folder",
             $"Delete '{folderName}' from Plex library?\n\n{_existingPlexTrackCount} tracks, {FormatFileSize(_existingPlexTotalSize)}\n\nPath: {localPath}",
             "Delete",
@@ -5278,7 +5294,7 @@
         catch (Exception ex)
         {
             Console.WriteLine($"[DeletePlexFolder] Error: {ex.Message}");
-            await page.DisplayAlert("Error", $"Failed to delete Plex folder: {ex.Message}", "OK");
+            await page.DisplayAlertAsync("Error", $"Failed to delete Plex folder: {ex.Message}", "OK");
         }
     }
 
@@ -5312,7 +5328,7 @@
         if (page == null)
             return;
 
-        var confirmed = await page.DisplayAlert(
+        var confirmed = await page.DisplayAlertAsync(
             "Delete Folder",
             $"Are you sure you want to delete '{folderName}' and all its contents?",
             "Delete",
@@ -5341,7 +5357,7 @@
             }
 
             // Navigate to parent folder
-            if (LibraryPaths.IsSameOrBelow(parentPath, GetBasePath()))
+            if (parentPath != null && LibraryPaths.IsSameOrBelow(parentPath, GetBasePath()))
             {
                 _currentPath = parentPath;
             }
@@ -5359,7 +5375,7 @@
         catch (Exception ex)
         {
             Console.WriteLine($"[DeleteCurrentFolderAsync] Error: {ex.Message}");
-            await page.DisplayAlert(
+            await page.DisplayAlertAsync(
                 "Error",
                 $"Failed to delete folder: {ex.Message}",
                 "OK");
@@ -5400,7 +5416,7 @@
             {
                 var page = Application.Current?.Windows[0]?.Page;
                 if (page != null)
-                    await page.DisplayAlert("Error", $"Failed to flatten folder: {result.Error}", "OK");
+                    await page.DisplayAlertAsync("Error", $"Failed to flatten folder: {result.Error}", "OK");
                 return;
             }
 
@@ -5499,7 +5515,7 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert(SplitterUnavailableTitle, SplitterUnavailableMessage("split M4B files"), "OK");
+                await page.DisplayAlertAsync(SplitterUnavailableTitle, SplitterUnavailableMessage("split M4B files"), "OK");
             }
             return;
         }
@@ -5579,7 +5595,7 @@
                     Console.WriteLine($"[M4B] Split failed for {Path.GetFileName(chapterInfo.FilePath)}: {result.Error}");
                     var page = Application.Current?.Windows[0]?.Page;
                     if (page != null)
-                        await page.DisplayAlert("Error", $"Failed to split {Path.GetFileName(chapterInfo.FilePath)}: {result.Error}", "OK");
+                        await page.DisplayAlertAsync("Error", $"Failed to split {Path.GetFileName(chapterInfo.FilePath)}: {result.Error}", "OK");
                 }
 
                 chaptersProcessed += chapterInfo.Chapters.Count;
@@ -5608,7 +5624,7 @@
                         ? $"{created}\n\nMoved {movedCount} original files to 'm4b' folder."
                         : created;
                     message += EmptySegmentWarning(emptySegments);
-                    await page.DisplayAlert("Split complete", message, "OK");
+                    await page.DisplayAlertAsync("Split complete", message, "OK");
                 }
             }
         }
@@ -5617,7 +5633,7 @@
             Console.WriteLine($"[M4B] Error: {ex.Message}");
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
-                await page.DisplayAlert("Error", $"Failed to split M4B: {ex.Message}", "OK");
+                await page.DisplayAlertAsync("Error", $"Failed to split M4B: {ex.Message}", "OK");
         }
         finally
         {
@@ -5643,7 +5659,7 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert(SplitterUnavailableTitle, SplitterUnavailableMessage("split files"), "OK");
+                await page.DisplayAlertAsync(SplitterUnavailableTitle, SplitterUnavailableMessage("split files"), "OK");
             }
             return;
         }
@@ -5708,7 +5724,7 @@
                     Console.WriteLine($"[TimeSplit] Split failed for {Path.GetFileName(fileInfo.FilePath)}: {result.Error}");
                     var page = Application.Current?.Windows[0]?.Page;
                     if (page != null)
-                        await page.DisplayAlert("Error", $"Failed to split {Path.GetFileName(fileInfo.FilePath)}: {result.Error}", "OK");
+                        await page.DisplayAlertAsync("Error", $"Failed to split {Path.GetFileName(fileInfo.FilePath)}: {result.Error}", "OK");
                 }
             }
 
@@ -5732,7 +5748,7 @@
                         ? $"Created {totalOutputFiles} MP3 files from {_timeSplitFileTotal} files.\n\nMoved {movedCount} original files to 'original' folder."
                         : $"Created {totalOutputFiles} MP3 files from {_timeSplitFileTotal} files.";
                     message += EmptySegmentWarning(emptySegments);
-                    await page.DisplayAlert("Split complete", message, "OK");
+                    await page.DisplayAlertAsync("Split complete", message, "OK");
                 }
             }
         }
@@ -5741,7 +5757,7 @@
             Console.WriteLine($"[TimeSplit] Error: {ex.Message}");
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
-                await page.DisplayAlert("Error", $"Failed to split by time: {ex.Message}", "OK");
+                await page.DisplayAlertAsync("Error", $"Failed to split by time: {ex.Message}", "OK");
         }
         finally
         {
@@ -5766,12 +5782,11 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert(SplitterUnavailableTitle, SplitterUnavailableMessage("convert FLAC files"), "OK");
+                await page.DisplayAlertAsync(SplitterUnavailableTitle, SplitterUnavailableMessage("convert FLAC files"), "OK");
             }
             return;
         }
 
-        _isConvertingFlac = true;
         _flacProgress = null;
         AppState.SetBusy("Converting FLAC...");
         StateHasChanged();
@@ -5834,7 +5849,7 @@
                 var page = Application.Current?.Windows[0]?.Page;
                 if (page != null)
                 {
-                    await page.DisplayAlert(
+                    await page.DisplayAlertAsync(
                         "Conversion complete",
                         $"Converted {result.OutputFiles.Count} FLAC files to MP3.\n\nMoved {movedCount} original FLAC files to 'flac' folder.",
                         "OK");
@@ -5846,7 +5861,7 @@
                 var page = Application.Current?.Windows[0]?.Page;
                 if (page != null)
                 {
-                    await page.DisplayAlert("Error", $"Failed to convert FLAC: {result.Error}", "OK");
+                    await page.DisplayAlertAsync("Error", $"Failed to convert FLAC: {result.Error}", "OK");
                 }
             }
         }
@@ -5856,12 +5871,11 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert("Error", $"Failed to convert FLAC: {ex.Message}", "OK");
+                await page.DisplayAlertAsync("Error", $"Failed to convert FLAC: {ex.Message}", "OK");
             }
         }
         finally
         {
-            _isConvertingFlac = false;
             _flacProgress = null;
             AppState.ClearBusy();
             StateHasChanged();
@@ -5881,7 +5895,7 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert(SplitterUnavailableTitle, SplitterUnavailableMessage("convert audio files"), "OK");
+                await page.DisplayAlertAsync(SplitterUnavailableTitle, SplitterUnavailableMessage("convert audio files"), "OK");
             }
             return;
         }
@@ -5928,7 +5942,7 @@
                     var page = Application.Current?.Windows[0]?.Page;
                     if (page != null)
                     {
-                        await page.DisplayAlert("Conversion complete with warnings",
+                        await page.DisplayAlertAsync("Conversion complete with warnings",
                             $"Converted {result.OutputFiles.Count} files.\n\n{result.Error}", "OK");
                     }
                 }
@@ -5939,7 +5953,7 @@
                 var page = Application.Current?.Windows[0]?.Page;
                 if (page != null)
                 {
-                    await page.DisplayAlert("Error", $"Failed to convert: {result.Error}", "OK");
+                    await page.DisplayAlertAsync("Error", $"Failed to convert: {result.Error}", "OK");
                 }
             }
         }
@@ -5949,7 +5963,7 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert("Error", $"Failed to convert: {ex.Message}", "OK");
+                await page.DisplayAlertAsync("Error", $"Failed to convert: {ex.Message}", "OK");
             }
         }
         finally
@@ -5975,7 +5989,7 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert(SplitterUnavailableTitle, SplitterUnavailableMessage("convert audio files"), "OK");
+                await page.DisplayAlertAsync(SplitterUnavailableTitle, SplitterUnavailableMessage("convert audio files"), "OK");
             }
             return;
         }
@@ -6011,7 +6025,7 @@
                 var page = Application.Current?.Windows[0]?.Page;
                 if (page != null)
                 {
-                    await page.DisplayAlert(
+                    await page.DisplayAlertAsync(
                         "Downgrade complete",
                         $"Converted {result.OutputFiles.Count} files to 128 kbps.",
                         "OK");
@@ -6023,7 +6037,7 @@
                 var page = Application.Current?.Windows[0]?.Page;
                 if (page != null)
                 {
-                    await page.DisplayAlert("Error", $"Failed to downgrade bitrate: {result.Error}", "OK");
+                    await page.DisplayAlertAsync("Error", $"Failed to downgrade bitrate: {result.Error}", "OK");
                 }
             }
         }
@@ -6033,7 +6047,7 @@
             var page = Application.Current?.Windows[0]?.Page;
             if (page != null)
             {
-                await page.DisplayAlert("Error", $"Failed to downgrade bitrate: {ex.Message}", "OK");
+                await page.DisplayAlertAsync("Error", $"Failed to downgrade bitrate: {ex.Message}", "OK");
             }
         }
         finally
