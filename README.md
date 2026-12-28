@@ -4,19 +4,18 @@ A desktop app that prepares audiobooks for your own Plex library and keeps their
 It works with any Plex server and goes well with [PLX Book](https://fabriken.se/plxbook), an
 audiobook player for Plex.
 
-It runs on macOS (Apple silicon). A first Windows version is out as a beta.
+It runs on macOS (Apple silicon) and Windows.
 
 ## Download
 
-**macOS:** get the [latest version](https://github.com/SebulbaSe/Plx-Book-Companion/releases/latest).
+**macOS:** get [PlxBook Companion for macOS](https://github.com/SebulbaSe/Plx-Book-Companion/releases/tag/v1.0).
 Unpack the zip file and move **PlxBook Companion** to Applications. It needs macOS 14 or later on a Mac
 with Apple silicon. The app is signed and notarized by Apple.
 
-**Windows (beta):** get the newest Windows pre-release from
-[Releases](https://github.com/SebulbaSe/Plx-Book-Companion/releases). Unpack the whole zip file and start
+**Windows:** get [PlxBook Companion for Windows](https://github.com/SebulbaSe/Plx-Book-Companion/releases/tag/v1.0-windows).
+Unpack the whole zip file and start
 **PlxBookCompanion.exe** in the **PlxBook Companion** folder. It needs 64-bit Windows 10 or 11. The app is
-not signed yet, so Windows may warn about it: choose **More info**, then **Run anyway**. The beta has had
-little testing, so try it on a copy of a book first.
+not signed yet, so Windows may warn about it: choose **More info**, then **Run anyway**.
 
 ## What it does
 

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-PlxBook Companion is a .NET 11 MAUI Blazor Hybrid desktop app (macOS first, Windows later) that
+PlxBook Companion is a .NET 11 MAUI Blazor Hybrid desktop app (macOS and Windows) that
 prepares audiobooks and updates their metadata in the user's own Plex library.
 
 ## Rules
