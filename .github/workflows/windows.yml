@@ -1,13 +1,15 @@
 # Builds the Windows app, runs the tests in Windows, and starts the app once to see that it opens.
-# The zip file is under Artifacts on the run's page. A tag such as v1.0-windows also puts it
-# under Releases, with the text in .github/windows-release.md. With "beta" in the tag it is a pre-release.
+# The zip file is under Artifacts on the run's page. A tag such as v1.1 also puts it in a draft
+# release, with the text in .github/release.md. Add PlxBook-Companion-Mac.zip from tools/release-mac.sh
+# to the draft, then publish it. The file names have no version number and must stay the same:
+# releases/latest/download/<file> then always gives the newest version.
 name: Windows
 
 on:
   workflow_dispatch:
   push:
     branches: [main, windows]
-    tags: ['v*-windows']
+    tags: ['v*']
     paths-ignore: ['**.md']
   pull_request:
 
@@ -89,11 +91,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test -f "out/PlxBook Companion/PlxBookCompanion.exe"
-          version="${GITHUB_REF_NAME#v}"
-          zip="PlxBook-Companion-${version%-windows}-Windows-x64.zip"
+          zip=PlxBook-Companion-Windows.zip
           (cd out && zip -qr "../$zip" "PlxBook Companion")
-          # "Latest" stays on the macOS release; there can only be one.
-          kind=--latest=false
-          case "$version" in *beta*) kind=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag "$kind" \
-            --title "PlxBook Companion ${version%-windows} for Windows" --notes-file .github/windows-release.md
+          gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --draft \
+            --title "PlxBook Companion ${GITHUB_REF_NAME#v}" --notes-file .github/release.md

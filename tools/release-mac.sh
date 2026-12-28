@@ -9,7 +9,8 @@
 # SIGN_IDENTITY   the certificate; default: the "Developer ID Application" one in the keychain
 # NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER   an App Store Connect API key (.p8 file, key id, issuer id)
 #
-# The result is artifacts/PlxBook-Companion-<version>-macOS-arm64.zip and its SHA-256.
+# The result is artifacts/PlxBook-Companion-Mac.zip and its SHA-256. The name has no version number:
+# releases/latest/download/PlxBook-Companion-Mac.zip then always gives the newest version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -45,7 +46,7 @@ codesign --verify --deep --strict --verbose=1 "$app"
 if grep -rqaF "$HOME/" "$app"; then echo "The app holds paths from $HOME."; exit 1; fi
 
 mkdir -p artifacts
-zip="$PWD/artifacts/PlxBook-Companion-$version-macOS-arm64.zip"
+zip="$PWD/artifacts/PlxBook-Companion-Mac.zip"
 rm -f "$zip"
 if [ $notarize = yes ]; then
   ditto -c -k --keepParent "$app" "$work/upload.zip"
@@ -56,4 +57,4 @@ if [ $notarize = yes ]; then
   spctl --assess --type execute --verbose=2 "$app"
 fi
 ditto -c -k --keepParent "$app" "$zip"
-shasum -a 256 "$zip"
+echo "Version $version"; shasum -a 256 "$zip"
