@@ -14,9 +14,11 @@ public class ImageResizeService
         using var ms = new MemoryStream(imageData);
         using var original = new System.Drawing.Bitmap(ms);
 
+        if (original.Width <= maxSize && original.Height <= maxSize) return Task.FromResult(imageData);
+
         var ratio = Math.Min((float)maxSize / original.Width, (float)maxSize / original.Height);
-        var newWidth = (int)(original.Width * ratio);
-        var newHeight = (int)(original.Height * ratio);
+        var newWidth = Math.Max(1, (int)(original.Width * ratio));
+        var newHeight = Math.Max(1, (int)(original.Height * ratio));
 
         using var resized = new System.Drawing.Bitmap(newWidth, newHeight);
         using (var g = System.Drawing.Graphics.FromImage(resized))

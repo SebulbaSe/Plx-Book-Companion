@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using PlxBookCompanion.Helpers;
 
 namespace PlxBookCompanion.Services;
 
@@ -10,22 +11,6 @@ namespace PlxBookCompanion.Services;
 /// </summary>
 public class M4bSplitterService(LogService logger)
 {
-    private static readonly string[] FfmpegPaths = new[]
-    {
-        "/opt/homebrew/bin/ffmpeg",      // Homebrew on Apple Silicon
-        "/usr/local/bin/ffmpeg",          // Homebrew on Intel Mac
-        "/usr/bin/ffmpeg",                // System install
-        "ffmpeg"                          // PATH
-    };
-
-    private static readonly string[] FfprobePaths = new[]
-    {
-        "/opt/homebrew/bin/ffprobe",
-        "/usr/local/bin/ffprobe",
-        "/usr/bin/ffprobe",
-        "ffprobe"
-    };
-
     private string? _ffmpegPath;
     private string? _ffprobePath;
 
@@ -82,15 +67,7 @@ public class M4bSplitterService(LogService logger)
         try
         {
             // Get chapters and metadata from ffprobe
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = ffprobe,
-                Arguments = $"-i \"{filePath}\" -print_format json -show_chapters -show_format -v quiet",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var startInfo = MediaTools.Command(ffprobe, $"-i \"{filePath}\" -print_format json -show_chapters -show_format -v quiet");
 
             using var process = Process.Start(startInfo);
             if (process == null)
@@ -203,7 +180,7 @@ public class M4bSplitterService(LogService logger)
     {
         var ffmpeg = FindFfmpeg();
         if (ffmpeg == null)
-            return new SplitResult { Success = false, Error = "ffmpeg not found. Install with: brew install ffmpeg" };
+            return new SplitResult { Success = false, Error = $"ffmpeg not found. Install with: {MediaTools.InstallCommand}" };
 
         var sourceDir = Path.GetDirectoryName(chapterInfo.FilePath) ?? "";
         var sourceFileName = Path.GetFileNameWithoutExtension(chapterInfo.FilePath);
@@ -441,15 +418,7 @@ public class M4bSplitterService(LogService logger)
             // Use silencedetect filter: noise=-30dB for speech, d=0.3s minimum silence duration
             var args = $"-i \"{filePath}\" -af silencedetect=noise=-30dB:d=0.3 -f null -";
 
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = ffmpeg,
-                Arguments = args,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var startInfo = MediaTools.Command(ffmpeg, args);
 
             using var process = Process.Start(startInfo);
             if (process == null)
@@ -496,7 +465,7 @@ public class M4bSplitterService(LogService logger)
     {
         var ffmpeg = FindFfmpeg();
         if (ffmpeg == null)
-            return new SplitResult { Success = false, Error = "ffmpeg not found. Install with: brew install ffmpeg" };
+            return new SplitResult { Success = false, Error = $"ffmpeg not found. Install with: {MediaTools.InstallCommand}" };
 
         if (fileInfo.DurationSeconds <= 0)
             return new SplitResult { Success = false, Error = "Could not determine file duration" };
@@ -688,15 +657,7 @@ public class M4bSplitterService(LogService logger)
 
                 Log($"Extracting segment {localTrackNumber}/{totalSegments} (global track {globalTrackNumber}): {startTimeStr}s - {endTimeStr}s");
 
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = ffmpeg,
-                    Arguments = args,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var startInfo = MediaTools.Command(ffmpeg, args);
 
                 using var process = Process.Start(startInfo);
                 if (process == null)
@@ -854,15 +815,7 @@ public class M4bSplitterService(LogService logger)
     /// <summary>Run ffmpeg to completion with both pipes drained; returns exit code and stderr (-1 if it could not start).</summary>
     private static async Task<(int ExitCode, string StdErr)> RunFfmpegAsync(string ffmpeg, string args, CancellationToken cancellationToken)
     {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = ffmpeg,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
+        var startInfo = MediaTools.Command(ffmpeg, args);
         using var process = Process.Start(startInfo);
         if (process == null)
             return (-1, "Failed to start ffmpeg");
@@ -892,15 +845,7 @@ public class M4bSplitterService(LogService logger)
     {
         var tempPath = Path.Combine(Path.GetTempPath(), $"cover_{Guid.NewGuid()}.jpg");
         var args = $"-i \"{filePath}\" -an -vcodec copy -y \"{tempPath}\"";
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = ffmpeg,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
+        var startInfo = MediaTools.Command(ffmpeg, args);
         try
         {
             using var process = Process.Start(startInfo);
@@ -935,14 +880,7 @@ public class M4bSplitterService(LogService logger)
 
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = ffprobe,
-                Arguments = $"-v quiet -select_streams v -show_entries stream=codec_type -of csv=p=0 \"{filePath}\"",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var startInfo = MediaTools.Command(ffprobe, $"-v quiet -select_streams v -show_entries stream=codec_type -of csv=p=0 \"{filePath}\"");
 
             using var process = Process.Start(startInfo);
             if (process == null) return false;
@@ -964,13 +902,7 @@ public class M4bSplitterService(LogService logger)
         return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
     }
 
-    private static string SanitizeFileName(string fileName)
-    {
-        // Remove invalid filename characters
-        var invalid = Path.GetInvalidFileNameChars();
-        var sanitized = new string(fileName.Where(c => !invalid.Contains(c)).ToArray());
-        return sanitized.Trim();
-    }
+    private static string SanitizeFileName(string fileName) => FileNames.Strip(fileName);
 
     private static string GetAuthorForFileName(M4bChapterInfo info)
     {
@@ -1009,86 +941,9 @@ public class M4bSplitterService(LogService logger)
         return stem.TrimEnd() + ext;
     }
 
-    private string? FindFfmpeg()
-    {
-        if (_ffmpegPath != null)
-            return _ffmpegPath;
+    private string? FindFfmpeg() => _ffmpegPath ??= MediaTools.Find("ffmpeg");
 
-        foreach (var path in FfmpegPaths)
-        {
-            if (path == "ffmpeg")
-            {
-                // Try to find in PATH
-                try
-                {
-                    var startInfo = new ProcessStartInfo
-                    {
-                        FileName = "which",
-                        Arguments = "ffmpeg",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var process = Process.Start(startInfo);
-                    var result = process?.StandardOutput.ReadToEnd().Trim();
-                    process?.WaitForExit();
-                    if (!string.IsNullOrEmpty(result) && File.Exists(result))
-                    {
-                        _ffmpegPath = result;
-                        return _ffmpegPath;
-                    }
-                }
-                catch { }
-            }
-            else if (File.Exists(path))
-            {
-                _ffmpegPath = path;
-                return _ffmpegPath;
-            }
-        }
-
-        return null;
-    }
-
-    private string? FindFfprobe()
-    {
-        if (_ffprobePath != null)
-            return _ffprobePath;
-
-        foreach (var path in FfprobePaths)
-        {
-            if (path == "ffprobe")
-            {
-                try
-                {
-                    var startInfo = new ProcessStartInfo
-                    {
-                        FileName = "which",
-                        Arguments = "ffprobe",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var process = Process.Start(startInfo);
-                    var result = process?.StandardOutput.ReadToEnd().Trim();
-                    process?.WaitForExit();
-                    if (!string.IsNullOrEmpty(result) && File.Exists(result))
-                    {
-                        _ffprobePath = result;
-                        return _ffprobePath;
-                    }
-                }
-                catch { }
-            }
-            else if (File.Exists(path))
-            {
-                _ffprobePath = path;
-                return _ffprobePath;
-            }
-        }
-
-        return null;
-    }
+    private string? FindFfprobe() => _ffprobePath ??= MediaTools.Find("ffprobe");
 
     /// <summary>
     /// Convert FLAC files to MP3 in a directory
@@ -1101,7 +956,7 @@ public class M4bSplitterService(LogService logger)
     {
         var ffmpeg = FindFfmpeg();
         if (ffmpeg == null)
-            return new ConvertResult { Success = false, Error = "ffmpeg not found. Install with: brew install ffmpeg" };
+            return new ConvertResult { Success = false, Error = $"ffmpeg not found. Install with: {MediaTools.InstallCommand}" };
 
         var flacFiles = Directory.GetFiles(directoryPath, "*.flac", SearchOption.TopDirectoryOnly)
             .OrderBy(f => f)
@@ -1147,15 +1002,7 @@ public class M4bSplitterService(LogService logger)
                 // ffmpeg command: convert FLAC to MP3, copy all metadata
                 var args = $"-i \"{flacFile}\" -codec:a libmp3lame -b:a {bitrate}k -map_metadata 0 -id3v2_version 3 -y \"{outputPath}\"";
 
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = ffmpeg,
-                    Arguments = args,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var startInfo = MediaTools.Command(ffmpeg, args);
 
                 using var process = Process.Start(startInfo);
                 if (process == null)
@@ -1286,14 +1133,7 @@ public class M4bSplitterService(LogService logger)
                 var fileInfo = new FileInfo(file);
                 totalSize += fileInfo.Length;
 
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = ffprobe,
-                    Arguments = $"-v quiet -print_format json -show_format \"{file}\"",
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var startInfo = MediaTools.Command(ffprobe, $"-v quiet -print_format json -show_format \"{file}\"");
 
                 using var process = Process.Start(startInfo);
                 if (process == null) continue;
@@ -1368,11 +1208,11 @@ public class M4bSplitterService(LogService logger)
     {
         var ffmpeg = FindFfmpeg();
         if (ffmpeg == null)
-            return new ConvertResult { Success = false, Error = "ffmpeg not found. Install with: brew install ffmpeg" };
+            return new ConvertResult { Success = false, Error = $"ffmpeg not found. Install with: {MediaTools.InstallCommand}" };
 
         var ffprobe = FindFfprobe();
         if (ffprobe == null)
-            return new ConvertResult { Success = false, Error = "ffprobe not found. Install with: brew install ffmpeg" };
+            return new ConvertResult { Success = false, Error = $"ffprobe not found. Install with: {MediaTools.InstallCommand}" };
 
         var mp3Files = Directory.GetFiles(directoryPath, "*.mp3", SearchOption.TopDirectoryOnly)
             .OrderBy(f => f)
@@ -1418,15 +1258,7 @@ public class M4bSplitterService(LogService logger)
                 // ffmpeg command: convert to lower bitrate, keep all metadata
                 var args = $"-i \"{mp3File}\" -codec:a libmp3lame -b:a {targetBitrate}k -map_metadata 0 -id3v2_version 3 -y \"{tempPath}\"";
 
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = ffmpeg,
-                    Arguments = args,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var startInfo = MediaTools.Command(ffmpeg, args);
 
                 using var process = Process.Start(startInfo);
                 if (process == null)
@@ -1500,7 +1332,7 @@ public class M4bSplitterService(LogService logger)
     {
         var ffmpeg = FindFfmpeg();
         if (ffmpeg == null)
-            return new ConvertResult { Success = false, Error = "ffmpeg not found. Install with: brew install ffmpeg" };
+            return new ConvertResult { Success = false, Error = $"ffmpeg not found. Install with: {MediaTools.InstallCommand}" };
 
         // Clean up leftover .tmp.mp3 files from previous interrupted runs
         foreach (var tmpFile in Directory.GetFiles(directoryPath, "*.tmp.mp3", SearchOption.TopDirectoryOnly))
@@ -1554,15 +1386,7 @@ public class M4bSplitterService(LogService logger)
 
                 var args = $"-i \"{sourceFile}\" -codec:a libmp3lame -b:a {targetBitrate}k -map_metadata 0 -id3v2_version 3 -y \"{tempPath}\"";
 
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = ffmpeg,
-                    Arguments = args,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var startInfo = MediaTools.Command(ffmpeg, args);
 
                 using var process = Process.Start(startInfo);
                 if (process == null)
@@ -1645,14 +1469,7 @@ public class M4bSplitterService(LogService logger)
     {
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = ffprobe,
-                Arguments = $"-v quiet -print_format json -show_format \"{filePath}\"",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var startInfo = MediaTools.Command(ffprobe, $"-v quiet -print_format json -show_format \"{filePath}\"");
 
             using var process = Process.Start(startInfo);
             if (process == null) return 0;

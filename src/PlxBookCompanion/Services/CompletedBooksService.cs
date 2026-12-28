@@ -389,21 +389,7 @@ public class CompletedBooksService
             return;
         }
 
-#if MACCATALYST
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = "open",
-            Arguments = $"\"{appDataFolder}\"",
-            UseShellExecute = false
-        });
-#elif WINDOWS
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = "explorer.exe",
-            Arguments = $"\"{appDataFolder}\"",
-            UseShellExecute = true
-        });
-#endif
+        DesktopShell.OpenFolder(appDataFolder);
     }
 
     /// <summary>

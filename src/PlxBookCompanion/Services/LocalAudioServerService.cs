@@ -174,7 +174,8 @@ public class LocalAudioServerService : IDisposable
         response.Headers.Add("Accept-Ranges", "bytes");
         response.Headers.Add("Access-Control-Allow-Origin", "*");
 
-        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        // Windows refuses to rename or delete a file that is open, unless the reader allows it.
+        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         fs.Seek(start, SeekOrigin.Begin);
         StreamToResponse(fs, response.OutputStream, length);
         response.Close();

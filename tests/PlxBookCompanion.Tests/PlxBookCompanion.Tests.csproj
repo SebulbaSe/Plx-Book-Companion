@@ -12,6 +12,12 @@
     <!-- The app's MAUI-free rule files, compiled in as they stand: a plain net11.0 test project
          cannot reference the app itself. -->
     <Compile Include="..\..\src\PlxBookCompanion\Helpers\BookMarkets.cs" Link="Linked\BookMarkets.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\FileNames.cs" Link="Linked\FileNames.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\LibraryPaths.cs" Link="Linked\LibraryPaths.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Helpers\MediaTools.cs" Link="Linked\MediaTools.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Services\FileLockInspector.cs" Link="Linked\FileLockInspector.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Services\Trash.cs" Link="Linked\Trash.cs" />
+    <Compile Include="..\..\src\PlxBookCompanion\Services\WindowsFileLocks.cs" Link="Linked\WindowsFileLocks.cs" />
     <Compile Include="..\..\src\PlxBookCompanion\Helpers\MergedGenres.cs" Link="Linked\MergedGenres.cs" />
     <Compile Include="..\..\src\PlxBookCompanion\Helpers\MoveFollowUps.cs" Link="Linked\MoveFollowUps.cs" />
     <Compile Include="..\..\src\PlxBookCompanion\Helpers\NobelLaureates.cs" Link="Linked\NobelLaureates.cs" />

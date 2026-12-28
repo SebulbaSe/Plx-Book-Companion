@@ -1439,7 +1439,7 @@
         string libraryFolderName;
         if (!string.IsNullOrEmpty(mapping?.LocalFolderPath))
         {
-            libraryFolderName = Path.GetFileName(mapping.LocalFolderPath.TrimEnd('/'));
+            libraryFolderName = LibraryPaths.LastFolder(mapping.LocalFolderPath);
         }
         else
         {
@@ -1449,7 +1449,7 @@
             {
                 return ((null, "NFO: No library path"));
             }
-            libraryFolderName = Path.GetFileName(libraryPath.TrimEnd('/'));
+            libraryFolderName = LibraryPaths.LastFolder(libraryPath);
         }
 
         var authorName = _selectedAuthor.Title ?? "";

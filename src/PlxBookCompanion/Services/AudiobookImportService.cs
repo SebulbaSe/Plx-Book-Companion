@@ -1309,7 +1309,8 @@ public class AudiobookImportService
     {
         try
         {
-            return string.Equals(GetVolumeRoot(pathA), GetVolumeRoot(pathB), StringComparison.Ordinal);
+            return string.Equals(GetVolumeRoot(pathA), GetVolumeRoot(pathB),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         }
         catch
         {
@@ -1619,7 +1620,7 @@ public class AudiobookImportService
         {
             // Check if user selected the configured folder or a parent that grants access
             if (!string.IsNullOrEmpty(configuredPath) &&
-                (selectedPath == configuredPath || configuredPath.StartsWith(selectedPath + "/")))
+                LibraryPaths.IsSameOrBelow(configuredPath, selectedPath))
             {
                 Console.WriteLine($"[AudiobookImportService] Access granted to: {selectedPath}");
             }
@@ -1768,18 +1769,7 @@ public class AudiobookImportService
             StringComparison.OrdinalIgnoreCase);
     }
 
-    public static string SanitizeFileName(string name)
-    {
-        if (string.IsNullOrEmpty(name)) return name;
-
-        var invalid = Path.GetInvalidFileNameChars();
-        var sanitized = string.Join("", name.Select(c => invalid.Contains(c) ? '_' : c));
-
-        // Also replace some additional problematic characters
-        sanitized = sanitized.Replace(":", " -").Replace("/", "-").Replace("\\", "-");
-
-        return sanitized.Trim();
-    }
+    public static string SanitizeFileName(string name) => FileNames.Sanitize(name);
 
     /// <summary>
     /// Cover for a pending book: folder.jpg/cover.jpg in the book folder, else the first audio file's

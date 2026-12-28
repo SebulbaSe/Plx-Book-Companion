@@ -244,7 +244,7 @@
                             </button>
                             @if (!_splitterAvailable)
                             {
-                                <p class="text-warning small mt-1 mb-0">ffmpeg not installed. Run: brew install ffmpeg</p>
+                                <p class="text-warning small mt-1 mb-0">ffmpeg not installed. Run: @MediaTools.InstallCommand</p>
                             }
                         }
                         else if (canSplitByTime)
@@ -258,7 +258,7 @@
                             <p class="text-muted small mt-1 mb-0">No chapters found — splits at silence near each interval.</p>
                             @if (!_splitterAvailable)
                             {
-                                <p class="text-warning small mt-1 mb-0">ffmpeg not installed. Run: brew install ffmpeg</p>
+                                <p class="text-warning small mt-1 mb-0">ffmpeg not installed. Run: @MediaTools.InstallCommand</p>
                             }
                         }
                         else if (tooShort)
@@ -747,14 +747,7 @@
 
         // Replace Plex server path with local path
         // e.g., /data/audiobooks/English/... -> /Volumes/audiobooks/English/...
-        if (!string.IsNullOrEmpty(mapping.PlexServerPath) && plexPath.StartsWith(mapping.PlexServerPath))
-        {
-            var relativePath = plexPath.Substring(mapping.PlexServerPath.Length);
-            var localPath = mapping.LocalFolderPath + relativePath;
-            return localPath;
-        }
-
-        return null;
+        return LibraryPaths.Rebase(plexPath, mapping.PlexServerPath, mapping.LocalFolderPath);
     }
 
     private async Task SplitByChapters()

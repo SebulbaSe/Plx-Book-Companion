@@ -2187,7 +2187,7 @@
 
                 // Only accept if user selected the configured folder (or a parent that grants access)
                 if (!string.IsNullOrEmpty(configuredFolder) &&
-                    (selectedPath == configuredFolder || configuredFolder.StartsWith(selectedPath + "/")))
+                    LibraryPaths.IsSameOrBelow(configuredFolder, selectedPath))
                 {
                     Console.WriteLine($"[PrepareAudiobook] Access granted to: {selectedPath}");
                     // Navigate to the configured folder, not the selected parent
@@ -2759,7 +2759,7 @@
         var basePath = GetBasePath();
 
         // Don't go above base path
-        var target = !string.IsNullOrEmpty(parent) && parent.StartsWith(basePath) ? parent : basePath;
+        var target = LibraryPaths.IsSameOrBelow(parent, basePath) ? parent! : basePath;
 
         // Up to the folder we came from is a step back, so going down and up again does not pile
         // up entries for the back gesture. OnParametersSetAsync shows it when the URL changes.
@@ -2844,15 +2844,14 @@
 
     private string? ToFolderQuery(string path)
     {
-        var basePath = GetBasePath().TrimEnd('/');
-        return path.StartsWith(basePath + "/") ? path[(basePath.Length + 1)..] : null;
+        return LibraryPaths.Relative(path, GetBasePath()) is { Length: > 0 } folder ? folder : null;
     }
 
     private string FromFolderQuery(string? folder)
     {
         var basePath = GetBasePath();
         if (string.IsNullOrEmpty(folder) || folder.Split('/').Contains("..")) return basePath;
-        return $"{basePath.TrimEnd('/')}/{folder}";
+        return LibraryPaths.Below(basePath, folder);
     }
 
     private void PushFolderToHistory(bool replace = false)
@@ -4313,7 +4312,7 @@
     private const string SplitterUnavailableTitle = "ffmpeg not found";
 
     private static string SplitterUnavailableMessage(string purpose) =>
-        $"ffmpeg is required to {purpose}. Install it with:\n\nbrew install ffmpeg";
+        $"ffmpeg is required to {purpose}. Install it with:\n\n{MediaTools.InstallCommand}";
 
     /// <summary>
     /// One phrase per thing the folder analysis found, shown under the toolbar so every button's
@@ -5192,16 +5191,15 @@
             var pending = await PendingBooks.ScanDoneFolderAsync(forceRefresh: true);
             if (generation != _doneCheckGeneration) return;
 
-            var current = _currentPath.TrimEnd('/');
             var match = pending.FirstOrDefault(b =>
-                b.SourcePath.TrimEnd('/') != current &&            // browsing Done itself: not a copy of itself
+                LibraryPaths.Relative(b.SourcePath, _currentPath) != "" &&   // browsing Done itself: not a copy of itself
                 IsSameBook(strippedTitle, author, b.Title, b.Author));
 
             if (match != null)
             {
-                var done = PendingBooks.DoneFolderPath.TrimEnd('/');
-                _existingDoneBook = match.SourcePath.StartsWith(done + "/")
-                    ? $"{Path.GetFileName(done)}/{match.SourcePath[(done.Length + 1)..]}"
+                var done = PendingBooks.DoneFolderPath;
+                _existingDoneBook = LibraryPaths.Relative(match.SourcePath, done) is { Length: > 0 } inDone
+                    ? $"{LibraryPaths.LastFolder(done)}/{inDone}"
                     : match.FolderName;
                 Console.WriteLine($"[DoneDuplicate] Found in Done: {_existingDoneBook}");
             }
@@ -5292,24 +5290,13 @@
         var plexServerBasePath = libraryMapping.PlexServerPath;
         if (string.IsNullOrEmpty(plexServerBasePath)) return null;
 
-        if (serverPath.StartsWith(plexServerBasePath, StringComparison.OrdinalIgnoreCase))
-        {
-            var relativePath = serverPath.Substring(plexServerBasePath.Length);
-            return libraryMapping.LocalFolderPath.TrimEnd('/') + relativePath;
-        }
+        if (LibraryPaths.Rebase(serverPath, plexServerBasePath, libraryMapping.LocalFolderPath) is { } localPath)
+            return localPath;
 
         // Try all library mappings
-        foreach (var mapping in _availableLibraries)
-        {
-            if (!string.IsNullOrEmpty(mapping.PlexServerPath) &&
-                serverPath.StartsWith(mapping.PlexServerPath, StringComparison.OrdinalIgnoreCase))
-            {
-                var relativePath = serverPath.Substring(mapping.PlexServerPath.Length);
-                return mapping.LocalFolderPath.TrimEnd('/') + relativePath;
-            }
-        }
-
-        return null;
+        return _availableLibraries
+            .Select(mapping => LibraryPaths.Rebase(serverPath, mapping.PlexServerPath, mapping.LocalFolderPath))
+            .FirstOrDefault(path => path is not null);
     }
 
     private async Task DeleteCurrentFolderAsync()
@@ -5354,7 +5341,7 @@
             }
 
             // Navigate to parent folder
-            if (!string.IsNullOrEmpty(parentPath) && parentPath.StartsWith(GetBasePath()))
+            if (LibraryPaths.IsSameOrBelow(parentPath, GetBasePath()))
             {
                 _currentPath = parentPath;
             }

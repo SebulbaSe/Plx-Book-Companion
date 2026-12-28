@@ -90,14 +90,14 @@
     </div>
 </div>
 
-<ModalDialog IsVisible="@(_trashable is not null)" Title="Move the zip file to the Trash?" OnClose="KeepZip">
+<ModalDialog IsVisible="@(_trashable is not null)" Title="@($"Move the zip file to the {Trash.Name}?")" OnClose="KeepZip">
     <Body>
         <p>All @_unpackedFiles files are in <strong>@_unpackedInto</strong>.</p>
-        <p class="mb-0">Do you want to move the zip file to the Trash?<br /><strong>@_trashable</strong> (@FormatSize(_pickedSize))</p>
+        <p class="mb-0">Do you want to move the zip file to the @Trash.Name?<br /><strong>@_trashable</strong> (@FormatSize(_pickedSize))</p>
     </Body>
     <Footer>
         <button type="button" class="btn btn-secondary" @onclick="KeepZip">Keep it</button>
-        <button type="button" class="btn btn-danger" @onclick="TrashZip">Move to Trash</button>
+        <button type="button" class="btn btn-danger" @onclick="TrashZip">Move to @Trash.Name</button>
     </Footer>
 </ModalDialog>
 
@@ -261,7 +261,7 @@
                 return;
             }
 
-            _status = $"Done. {extracted.Summary ?? "Unpacked"} into {UnpackFolder}/{name}.";
+            _status = $"Done. {extracted.Summary ?? "Unpacked"} into {Path.Combine(UnpackFolder, name)}.";
             await OfferTrashAsync(extracted.TargetPath ?? folder, token);
         }
         catch (OperationCanceledException)
@@ -290,7 +290,7 @@
     /// </summary>
     private async Task OfferTrashAsync(string folder, CancellationToken token)
     {
-        if (!MacTrash.IsAvailable || _pickedPath is not { } picked) return;
+        if (!Trash.IsAvailable || _pickedPath is not { } picked) return;
         try
         {
             var (files, missing) = await CompareAsync(picked, folder, token);
@@ -342,12 +342,12 @@
     {
         if (_trashable is not { } path) return;
         _trashable = null;
-        if (MacTrash.Move(path) is { } error)
+        if (Trash.Move(path) is { } error)
         {
-            _status += $" The zip file could not be moved to the Trash: {error}.";
+            _status += $" The zip file could not be moved to the {Trash.Name}: {error}.";
             return;
         }
-        _status += " The zip file is in the Trash.";
+        _status += $" The zip file is in the {Trash.Name}.";
         _pickedPath = null;
         _pickedName = null;
     }

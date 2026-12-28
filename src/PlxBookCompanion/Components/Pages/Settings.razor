@@ -471,7 +471,7 @@
         <h5>
             Plex Library Folder Mappings
             <SettingInfo Title="Plex Library Folder Mappings">
-                <p>Plex and this computer often see the same folder under different paths. Point each Plex library at its folder as you find it here, for example <code>/Volumes/audiobooks/English</code>.</p>
+                <p>Plex and this computer often see the same folder under different paths. Point each Plex library at its folder as you find it here, for example <code>@ExampleFolder</code>.</p>
                 <p>Move Book puts finished books in that folder, and the app uses it to find the files of books that are already in Plex.</p>
                 <p><b>Hide</b> a library that does not hold audiobooks, such as your music.</p>
             </SettingInfo>
@@ -516,7 +516,7 @@
                             <input type="text"
                                    value="@currentMapping"
                                    @onchange="@(e => UpdateLibraryMapping(libraryKey, e.Value?.ToString() ?? ""))"
-                                   placeholder="/Volumes/audiobooks/English"
+                                   placeholder="@ExampleFolder"
                                    disabled="@isHidden" />
                         </div>
                         <div class="library-mapping-buttons">
@@ -557,6 +557,8 @@
 </div>
 
 @code {
+    private static string ExampleFolder => OperatingSystem.IsWindows() ? @"D:\Audiobooks\English" : "/Volumes/audiobooks/English";
+
     // Folder paths
     private string _downloadFolder = "";
     private string _readyFolder = "";
